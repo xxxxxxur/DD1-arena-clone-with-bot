@@ -96,6 +96,16 @@ public final class ChampionshipRegistry {
                     "[B+ · Denial] Challenger Denial (Classic Search + Denial BP)",
                     "经典Alpha-Beta树搜索 (0.6s) + 高容错锚点与强力威胁封锁BP",
                     "B+ CircusSearchBot (0.6s) + Control & Threat Denial BP"
+            ),
+            new Entry(
+                    "champ_random",
+                    "championship_bot.RandomChampionshipBot",
+                    "Random",
+                    "random",
+                    "[Random] 随机陪练 (RandomBot)",
+                    "[Random] Random Sparring Bot",
+                    "随机 BP、随机配装与随机出招，用于快速冒烟测试",
+                    "Random BP, random loadout, and random combat actions"
             )
     );
 
@@ -107,6 +117,10 @@ public final class ChampionshipRegistry {
             BY_ID.put(e.id.toLowerCase(Locale.ROOT), e);
             BY_CLASS.put(e.className, e);
         }
+        BY_ID.put("random", BY_ID.get("champ_random"));
+        BY_ID.put("weak", BY_ID.get("champ_b_counter"));
+        BY_ID.put("mid", BY_ID.get("champ_a_counter"));
+        BY_ID.put("strong", BY_ID.get("champ_s_counter"));
     }
 
     private ChampionshipRegistry() {}
