@@ -24,6 +24,7 @@ public final class BotRegistry {
     private static final Map<String, BotFactory> RESOLVED_FACTORIES = new ConcurrentHashMap<>();
 
     static {
+        registerBuiltin("adaptive_stochastic", AdaptiveStochasticBot.class, AdaptiveStochasticBot::new);
         registerBuiltin("deepsets_neural", DeepSetsBot.class, DeepSetsBot::new);
         registerBuiltin("unit_neural_search", UnitNeuralSearchBot.class, UnitNeuralSearchBot::new);
         registerBuiltin("neural_search", NeuralSearchBot.class, NeuralSearchBot::new);
@@ -65,15 +66,41 @@ public final class BotRegistry {
     public static List<Map<String, String>> availableBotClasses() {
         List<Map<String, String>> out = new ArrayList<>();
         Set<String> seenClasses = new LinkedHashSet<>();
-        addBotOption(out, seenClasses, "deepsets_neural", "DeepSetsBot (通用神经搜索)", DeepSetsBot.class.getName());
 
-        addBotOption(out, seenClasses, "unit_neural_search", "UnitNeuralSearchBot (单位级神经搜索)", UnitNeuralSearchBot.class.getName());
-        addBotOption(out, seenClasses, "neural_search", "NeuralSearchBot (轻量神经搜索)", NeuralSearchBot.class.getName());
-        addBotOption(out, seenClasses, "search", "CircusSearchBot (时间展开搜索)", CircusSearchBot.class.getName());
-        addBotOption(out, seenClasses, "fortress", "FortressBot (铁壁防守搜索)", FortressBot.class.getName());
-        addBotOption(out, seenClasses, "tactical", "TacticalBot (战术启发)", TacticalBot.class.getName());
-        addBotOption(out, seenClasses, "stress", "StressSpecialistBot (压力专精)", StressSpecialistBot.class.getName());
-        addBotOption(out, seenClasses, "random", "RandomBot (随机)", RandomBot.class.getName());
+        // 1. 随机博弈搜索 (Stochastic Expectiminimax)
+        addBotOption(out, seenClasses, "adaptive_stochastic",
+                "[S 顶级] AdaptiveStochasticBot · 3层全覆盖+17层长程随机博弈",
+                AdaptiveStochasticBot.class.getName(), "随机博弈搜索", "S");
+
+        // 2. 神经网络搜索 (Neural Search, 3x step cost)
+        addBotOption(out, seenClasses, "deepsets_neural",
+                "[A 强力] DeepSetsBot · 通用深度集合神经搜索 (3x步数)",
+                DeepSetsBot.class.getName(), "神经网络搜索 (每节点计3步)", "A");
+        addBotOption(out, seenClasses, "unit_neural_search",
+                "[A- 较强] UnitNeuralSearchBot · 单位级神经搜索 (3x步数)",
+                UnitNeuralSearchBot.class.getName(), "神经网络搜索 (每节点计3步)", "A-");
+        addBotOption(out, seenClasses, "neural_search",
+                "[B+ 进阶] NeuralSearchBot · 轻量残差神经搜索 (3x步数)",
+                NeuralSearchBot.class.getName(), "神经网络搜索 (每节点计3步)", "B+");
+
+        // 3. 传统树搜索 (Classical Alpha-Beta Search)
+        addBotOption(out, seenClasses, "search",
+                "[A 基准强] CircusSearchBot · 经典 Alpha-Beta 步数搜索",
+                CircusSearchBot.class.getName(), "传统树搜索 (每节点计1步)", "A");
+        addBotOption(out, seenClasses, "fortress",
+                "[B+ 防守] FortressBot · 铁壁防反长程搜索",
+                FortressBot.class.getName(), "传统树搜索 (每节点计1步)", "B+");
+
+        // 4. 轻量规则 / 基准 (Fast Heuristics & Baselines)
+        addBotOption(out, seenClasses, "tactical",
+                "[C 轻量] TacticalBot · 单步战术启发 (无深搜)",
+                TacticalBot.class.getName(), "轻量规则 / 基准", "C");
+        addBotOption(out, seenClasses, "stress",
+                "[C 专精] StressSpecialistBot · 压力队启发规则",
+                StressSpecialistBot.class.getName(), "轻量规则 / 基准", "C");
+        addBotOption(out, seenClasses, "random",
+                "[D 娱乐] RandomBot · 纯随机合法行动",
+                RandomBot.class.getName(), "轻量规则 / 基准", "D");
 
         for (TeamEntry te : TeamConfigStore.list()) {
             String cls = te.botClass();
@@ -82,7 +109,7 @@ public final class BotRegistry {
                 String fqcn = resolved != null ? resolved.getName() : cls;
                 if (!seenClasses.contains(fqcn)) {
                     String simple = fqcn.contains(".") ? fqcn.substring(fqcn.lastIndexOf('.') + 1) : fqcn;
-                    addBotOption(out, seenClasses, fqcn, simple + " (自定义)", fqcn);
+                    addBotOption(out, seenClasses, fqcn, "[自定义] " + simple, fqcn, "自定义算法", "Custom");
                 }
             }
         }
@@ -94,13 +121,17 @@ public final class BotRegistry {
             Set<String> seenClasses,
             String id,
             String label,
-            String className
+            String className,
+            String category,
+            String tier
     ) {
         seenClasses.add(className);
         Map<String, String> m = new LinkedHashMap<>();
         m.put("id", id);
         m.put("label", label);
         m.put("class_name", className);
+        m.put("category", category);
+        m.put("tier", tier);
         out.add(m);
     }
 

@@ -44,6 +44,7 @@ public final class Main {
                 case "--max-rounds" -> { if (i + 1 < args.length) maxRounds = Integer.parseInt(args[++i]); }
                 case "--replays" -> { if (i + 1 < args.length) replays = Integer.parseInt(args[++i]); }
                 case "--budget" -> { if (i + 1 < args.length) budget = Double.parseDouble(args[++i]); }
+                case "--steps" -> { if (i + 1 < args.length) budget = Integer.parseInt(args[++i]) / (double) Config.STEPS_PER_SECOND; }
                 case "--open" -> openReport = true;
                 case "--game-dir" -> { if (i + 1 < args.length) gameDirArg = args[++i]; }
                 case "--select-game-dir" -> selectGameDir = true;
@@ -99,10 +100,18 @@ public final class Main {
         }
 
         boolean mirror = specs.size() == 1;
+        String budgetLabel;
+        if (Config.USE_STEP_BUDGET) {
+            budgetLabel = budget != null
+                    ? (Config.timeBudgetToSteps(budget) + " steps/move (neural=" + Config.NEURAL_STEP_COST + "x)")
+                    : ("default steps/move (neural=" + Config.NEURAL_STEP_COST + "x)");
+        } else {
+            budgetLabel = budget != null ? (budget + "s") : "default";
+        }
         System.out.println("=== Butcher's Circus Java Headless Tournament ===");
         System.out.printf("Bots: %s%s%nMatches/pair: %d | Workers: %d | Seed: %d | Budget: %s%n",
                 specs, mirror ? " (Mirror Match)" : "",
-                matches, workers, seed, budget != null ? (budget + "s") : "default");
+                matches, workers, seed, budgetLabel);
 
         Object progressLock = new Object();
         final int[] lastPrinted = {-1};

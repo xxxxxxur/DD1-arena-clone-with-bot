@@ -27,6 +27,8 @@ abstract class NeuralValueBot extends CircusSearchBot {
 
     @Override public boolean requiresUnitObservations() { return false; }
 
+    @Override public int stepCostPerNode() { return com.circus.Config.NEURAL_STEP_COST; }
+
     @Override public double evaluateState(ArenaEngine e, int team) {
         double base = alignBase ? evaluateBalancedBase(e, team) : super.evaluateState(e, team);
         if (model == null || e.state.finished) return base;

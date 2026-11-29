@@ -9,7 +9,7 @@
  *  - Additive blending ('lighter') and RGBA slot tinting
  */
 
-import { getSpineBatch } from "./spine_batch.js";
+import { getSpineBatch } from "./spine_batch.js?v=14";
 
 export function parseAtlas(text) {
   const lines = text.replace(/\r/g, "").split("\n");
@@ -179,12 +179,21 @@ export class SpineInstance {
         boneIndex: this.boneIndexByName[s.bone] ?? 0,
         setupColor: parseHexColor(s.color || "ffffffff"),
         color: null,
+        colorBuf: new Float32Array(4),
         attachment: s.attachment || null,
         additive: !!s.additive,
         ffdOffsets: null,
+        ffdBuf: null,
+        ffdResult: { offset: 0, vertices: null },
       };
     });
-    this.drawOrder = this.slots.map((_, i) => i);
+    this.drawOrder = new Int32Array(this.slots.length);
+    for (let i = 0; i < this.slots.length; i++) this.drawOrder[i] = i;
+    this._orderScratch = new Int32Array(this.slots.length);
+    this._unchangedScratch = new Int32Array(this.slots.length);
+    this._movedScratch = new Uint8Array(this.slots.length);
+    this._compiledAnims = new Map();
+    if (!this.atlas._regionLookup) this.atlas._regionLookup = new Map();
 
     const animNames = Object.keys(this.animations);
     this.currentAnimName = animNames[0] || null;
@@ -192,6 +201,7 @@ export class SpineInstance {
     this.loop = true;
     this.duration = this._calcDuration(this.currentAnimName);
     this.finished = false;
+    this._posed = false;
     this.update(0);
   }
 
@@ -233,12 +243,93 @@ export class SpineInstance {
     this.loop = loop;
     this.time = 0;
     this.finished = false;
+    this._posed = false;
     this.duration = this._calcDuration(chosen);
     this.update(0);
   }
 
+  _getCompiledAnim(animName) {
+    if (!animName) return null;
+    let compiled = this._compiledAnims.get(animName);
+    if (compiled !== undefined) return compiled;
+    const anim = this.animations[animName];
+    if (!anim) {
+      this._compiledAnims.set(animName, null);
+      return null;
+    }
+
+    const bones = [];
+    if (anim.bones) {
+      for (const bname of Object.keys(anim.bones)) {
+        const bi = this.boneIndexByName[bname];
+        if (bi === undefined) continue;
+        const btl = anim.bones[bname];
+        bones.push({
+          bi,
+          rotate: btl.rotate && btl.rotate.length ? btl.rotate : null,
+          translate: btl.translate && btl.translate.length ? btl.translate : null,
+          scale: btl.scale && btl.scale.length ? btl.scale : null,
+          flipX: btl.flipX && btl.flipX.length ? btl.flipX : null,
+          flipY: btl.flipY && btl.flipY.length ? btl.flipY : null,
+        });
+      }
+    }
+
+    const slots = [];
+    if (anim.slots) {
+      for (const sname of Object.keys(anim.slots)) {
+        const si = this.slotIndexByName[sname];
+        if (si === undefined) continue;
+        const stl = anim.slots[sname];
+        let colorFrames = null;
+        if (stl.color && stl.color.length) {
+          colorFrames = stl.color.map((f) => ({
+            time: f.time || 0,
+            curve: f.curve,
+            rgba: parseHexColor(f.color),
+          }));
+        }
+        slots.push({
+          si,
+          attachment: stl.attachment && stl.attachment.length ? stl.attachment : null,
+          color: colorFrames,
+        });
+      }
+    }
+
+    const ffd = [];
+    if (anim.ffd && anim.ffd.default) {
+      for (const sname of Object.keys(anim.ffd.default)) {
+        const si = this.slotIndexByName[sname];
+        if (si === undefined) continue;
+        ffd.push({ si, attMap: anim.ffd.default[sname] });
+      }
+    }
+
+    let drawOrder = null;
+    if (anim.drawOrder && anim.drawOrder.length) {
+      drawOrder = anim.drawOrder.map((f) => ({
+        time: f.time || 0,
+        offsets:
+          f.offsets && f.offsets.length
+            ? f.offsets
+                .map((o) => {
+                  const si = this.slotIndexByName[o.slot];
+                  return si !== undefined ? { si, offset: o.offset } : null;
+                })
+                .filter(Boolean)
+            : null,
+      }));
+    }
+
+    compiled = { bones, slots, ffd, drawOrder };
+    this._compiledAnims.set(animName, compiled);
+    return compiled;
+  }
+
   setToSetupPose() {
-    for (const b of this.bones) {
+    for (let i = 0; i < this.bones.length; i++) {
+      const b = this.bones[i];
       const d = b.data;
       b.x = d.x || 0;
       b.y = d.y || 0;
@@ -258,6 +349,9 @@ export class SpineInstance {
   }
 
   update(dt) {
+    if (!this.loop && this.finished && this._posed && dt >= 0) {
+      return;
+    }
     if (this.duration > 0) {
       this.time += dt;
       if (this.loop) {
@@ -270,182 +364,186 @@ export class SpineInstance {
     this.setToSetupPose();
     this._applyAnimation(this.currentAnimName, this.time);
     this._updateWorldTransforms();
+    this._posed = true;
   }
 
   _applyAnimation(animName, time) {
-    const anim = animName ? this.animations[animName] : null;
+    const anim = this._getCompiledAnim(animName);
     if (!anim) return;
 
     // Bone timelines
-    if (anim.bones) {
-      for (const [bname, btl] of Object.entries(anim.bones)) {
-        const bi = this.boneIndexByName[bname];
-        if (bi === undefined) continue;
-        const bone = this.bones[bi];
-        const d = bone.data;
+    const boneTls = anim.bones;
+    for (let biIdx = 0; biIdx < boneTls.length; biIdx++) {
+      const btl = boneTls[biIdx];
+      const bone = this.bones[btl.bi];
+      const d = bone.data;
 
-        if (btl.rotate && btl.rotate.length) {
-          const frames = btl.rotate;
-          const idx = findFrameIndex(frames, time);
-          if (idx >= 0) {
-            let angle;
-            if (idx === frames.length - 1) {
-              angle = frames[idx].angle || 0;
-            } else {
-              const f0 = frames[idx], f1 = frames[idx + 1];
-              const pct = evalCurve(f0.curve, (time - f0.time) / Math.max(1e-6, f1.time - f0.time));
-              let diff = (f1.angle || 0) - (f0.angle || 0);
-              while (diff > 180) diff -= 360;
-              while (diff < -180) diff += 360;
-              angle = (f0.angle || 0) + diff * pct;
-            }
-            bone.rotation = (d.rotation || 0) + angle;
+      if (btl.rotate) {
+        const frames = btl.rotate;
+        const idx = findFrameIndex(frames, time);
+        if (idx >= 0) {
+          let angle;
+          if (idx === frames.length - 1) {
+            angle = frames[idx].angle || 0;
+          } else {
+            const f0 = frames[idx], f1 = frames[idx + 1];
+            const pct = evalCurve(f0.curve, (time - f0.time) / Math.max(1e-6, f1.time - f0.time));
+            let diff = (f1.angle || 0) - (f0.angle || 0);
+            while (diff > 180) diff -= 360;
+            while (diff < -180) diff += 360;
+            angle = (f0.angle || 0) + diff * pct;
           }
+          bone.rotation = (d.rotation || 0) + angle;
         }
+      }
 
-        if (btl.translate && btl.translate.length) {
-          const frames = btl.translate;
-          const idx = findFrameIndex(frames, time);
-          if (idx >= 0) {
-            let tx, ty;
-            if (idx === frames.length - 1) {
-              tx = frames[idx].x || 0;
-              ty = frames[idx].y || 0;
-            } else {
-              const f0 = frames[idx], f1 = frames[idx + 1];
-              const pct = evalCurve(f0.curve, (time - f0.time) / Math.max(1e-6, f1.time - f0.time));
-              tx = (f0.x || 0) + ((f1.x || 0) - (f0.x || 0)) * pct;
-              ty = (f0.y || 0) + ((f1.y || 0) - (f0.y || 0)) * pct;
-            }
-            bone.x = (d.x || 0) + tx;
-            bone.y = (d.y || 0) + ty;
+      if (btl.translate) {
+        const frames = btl.translate;
+        const idx = findFrameIndex(frames, time);
+        if (idx >= 0) {
+          let tx, ty;
+          if (idx === frames.length - 1) {
+            tx = frames[idx].x || 0;
+            ty = frames[idx].y || 0;
+          } else {
+            const f0 = frames[idx], f1 = frames[idx + 1];
+            const pct = evalCurve(f0.curve, (time - f0.time) / Math.max(1e-6, f1.time - f0.time));
+            tx = (f0.x || 0) + ((f1.x || 0) - (f0.x || 0)) * pct;
+            ty = (f0.y || 0) + ((f1.y || 0) - (f0.y || 0)) * pct;
           }
+          bone.x = (d.x || 0) + tx;
+          bone.y = (d.y || 0) + ty;
         }
+      }
 
-        if (btl.scale && btl.scale.length) {
-          const frames = btl.scale;
-          const idx = findFrameIndex(frames, time);
-          if (idx >= 0) {
-            let sx, sy;
-            if (idx === frames.length - 1) {
-              sx = frames[idx].x !== undefined ? frames[idx].x : 1;
-              sy = frames[idx].y !== undefined ? frames[idx].y : 1;
-            } else {
-              const f0 = frames[idx], f1 = frames[idx + 1];
-              const pct = evalCurve(f0.curve, (time - f0.time) / Math.max(1e-6, f1.time - f0.time));
-              const x0 = f0.x !== undefined ? f0.x : 1;
-              const y0 = f0.y !== undefined ? f0.y : 1;
-              const x1 = f1.x !== undefined ? f1.x : 1;
-              const y1 = f1.y !== undefined ? f1.y : 1;
-              sx = x0 + (x1 - x0) * pct;
-              sy = y0 + (y1 - y0) * pct;
-            }
-            bone.scaleX = (d.scaleX !== undefined ? d.scaleX : 1) * sx;
-            bone.scaleY = (d.scaleY !== undefined ? d.scaleY : 1) * sy;
+      if (btl.scale) {
+        const frames = btl.scale;
+        const idx = findFrameIndex(frames, time);
+        if (idx >= 0) {
+          let sx, sy;
+          if (idx === frames.length - 1) {
+            sx = frames[idx].x !== undefined ? frames[idx].x : 1;
+            sy = frames[idx].y !== undefined ? frames[idx].y : 1;
+          } else {
+            const f0 = frames[idx], f1 = frames[idx + 1];
+            const pct = evalCurve(f0.curve, (time - f0.time) / Math.max(1e-6, f1.time - f0.time));
+            const x0 = f0.x !== undefined ? f0.x : 1;
+            const y0 = f0.y !== undefined ? f0.y : 1;
+            const x1 = f1.x !== undefined ? f1.x : 1;
+            const y1 = f1.y !== undefined ? f1.y : 1;
+            sx = x0 + (x1 - x0) * pct;
+            sy = y0 + (y1 - y0) * pct;
           }
+          bone.scaleX = (d.scaleX !== undefined ? d.scaleX : 1) * sx;
+          bone.scaleY = (d.scaleY !== undefined ? d.scaleY : 1) * sy;
         }
+      }
 
-        if (btl.flipX && btl.flipX.length) {
-          const idx = findFrameIndex(btl.flipX, time);
-          if (idx >= 0) bone.flipX = !!btl.flipX[idx].flipX;
-        }
-        if (btl.flipY && btl.flipY.length) {
-          const idx = findFrameIndex(btl.flipY, time);
-          if (idx >= 0) bone.flipY = !!btl.flipY[idx].flipY;
-        }
+      if (btl.flipX) {
+        const idx = findFrameIndex(btl.flipX, time);
+        if (idx >= 0) bone.flipX = !!btl.flipX[idx].flipX;
+      }
+      if (btl.flipY) {
+        const idx = findFrameIndex(btl.flipY, time);
+        if (idx >= 0) bone.flipY = !!btl.flipY[idx].flipY;
       }
     }
 
     // Slot timelines
-    if (anim.slots) {
-      for (const [sname, stl] of Object.entries(anim.slots)) {
-        const si = this.slotIndexByName[sname];
-        if (si === undefined) continue;
-        const slot = this.slots[si];
+    const slotTls = anim.slots;
+    for (let siIdx = 0; siIdx < slotTls.length; siIdx++) {
+      const stl = slotTls[siIdx];
+      const slot = this.slots[stl.si];
 
-        if (stl.attachment && stl.attachment.length) {
-          const idx = findFrameIndex(stl.attachment, time);
-          if (idx >= 0) slot.attachment = stl.attachment[idx].name ?? null;
-        }
+      if (stl.attachment) {
+        const idx = findFrameIndex(stl.attachment, time);
+        if (idx >= 0) slot.attachment = stl.attachment[idx].name ?? null;
+      }
 
-        if (stl.color && stl.color.length) {
-          const frames = stl.color;
-          const idx = findFrameIndex(frames, time);
-          if (idx >= 0) {
-            if (idx === frames.length - 1) {
-              slot.color = parseHexColor(frames[idx].color);
-            } else {
-              const f0 = frames[idx], f1 = frames[idx + 1];
-              const c0 = parseHexColor(f0.color);
-              const c1 = parseHexColor(f1.color);
-              const pct = evalCurve(f0.curve, (time - f0.time) / Math.max(1e-6, f1.time - f0.time));
-              slot.color = [
-                c0[0] + (c1[0] - c0[0]) * pct,
-                c0[1] + (c1[1] - c0[1]) * pct,
-                c0[2] + (c1[2] - c0[2]) * pct,
-                c0[3] + (c1[3] - c0[3]) * pct,
-              ];
-            }
+      if (stl.color) {
+        const frames = stl.color;
+        const idx = findFrameIndex(frames, time);
+        if (idx >= 0) {
+          if (idx === frames.length - 1) {
+            slot.color = frames[idx].rgba;
+          } else {
+            const f0 = frames[idx], f1 = frames[idx + 1];
+            const c0 = f0.rgba;
+            const c1 = f1.rgba;
+            const pct = evalCurve(f0.curve, (time - f0.time) / Math.max(1e-6, f1.time - f0.time));
+            const cb = slot.colorBuf;
+            cb[0] = c0[0] + (c1[0] - c0[0]) * pct;
+            cb[1] = c0[1] + (c1[1] - c0[1]) * pct;
+            cb[2] = c0[2] + (c1[2] - c0[2]) * pct;
+            cb[3] = c0[3] + (c1[3] - c0[3]) * pct;
+            slot.color = cb;
           }
         }
       }
     }
 
     // FFD timelines
-    if (anim.ffd && anim.ffd.default) {
-      for (const [sname, attMap] of Object.entries(anim.ffd.default)) {
-        const si = this.slotIndexByName[sname];
-        if (si === undefined) continue;
-        const slot = this.slots[si];
-        const frames = attMap[slot.attachment];
-        if (!frames || !frames.length) continue;
-        const idx = findFrameIndex(frames, time);
-        if (idx < 0) continue;
-        const f0 = frames[idx];
-        const off0 = f0.offset || 0;
-        const v0 = f0.vertices || [];
-        if (idx === frames.length - 1) {
-          slot.ffdOffsets = { offset: off0, vertices: v0 };
-        } else {
-          const f1 = frames[idx + 1];
-          const off1 = f1.offset || 0;
-          const v1 = f1.vertices || [];
-          const pct = evalCurve(f0.curve, (time - f0.time) / Math.max(1e-6, f1.time - f0.time));
-          const maxLen = Math.max(off0 + v0.length, off1 + v1.length);
-          const blended = new Float32Array(maxLen);
-          for (let k = 0; k < maxLen; k++) {
-            const a = k >= off0 && k < off0 + v0.length ? v0[k - off0] : 0;
-            const b = k >= off1 && k < off1 + v1.length ? v1[k - off1] : 0;
-            blended[k] = a + (b - a) * pct;
-          }
-          slot.ffdOffsets = { offset: 0, vertices: blended };
+    const ffdTls = anim.ffd;
+    for (let fi = 0; fi < ffdTls.length; fi++) {
+      const ftl = ffdTls[fi];
+      const slot = this.slots[ftl.si];
+      const frames = ftl.attMap[slot.attachment];
+      if (!frames || !frames.length) continue;
+      const idx = findFrameIndex(frames, time);
+      if (idx < 0) continue;
+      const f0 = frames[idx];
+      const off0 = f0.offset || 0;
+      const v0 = f0.vertices || [];
+      if (idx === frames.length - 1) {
+        slot.ffdResult.offset = off0;
+        slot.ffdResult.vertices = v0;
+        slot.ffdOffsets = slot.ffdResult;
+      } else {
+        const f1 = frames[idx + 1];
+        const off1 = f1.offset || 0;
+        const v1 = f1.vertices || [];
+        const pct = evalCurve(f0.curve, (time - f0.time) / Math.max(1e-6, f1.time - f0.time));
+        const maxLen = Math.max(off0 + v0.length, off1 + v1.length);
+        if (!slot.ffdBuf || slot.ffdBuf.length < maxLen) {
+          slot.ffdBuf = new Float32Array(maxLen);
         }
+        const blended = slot.ffdBuf;
+        for (let k = 0; k < maxLen; k++) {
+          const a = k >= off0 && k < off0 + v0.length ? v0[k - off0] : 0;
+          const b = k >= off1 && k < off1 + v1.length ? v1[k - off1] : 0;
+          blended[k] = a + (b - a) * pct;
+        }
+        slot.ffdResult.offset = 0;
+        slot.ffdResult.vertices = blended.subarray(0, maxLen);
+        slot.ffdOffsets = slot.ffdResult;
       }
     }
 
     // Draw order
-    if (anim.drawOrder && anim.drawOrder.length) {
+    if (anim.drawOrder) {
       const idx = findFrameIndex(anim.drawOrder, time);
-      if (idx >= 0 && anim.drawOrder[idx].offsets && anim.drawOrder[idx].offsets.length) {
+      if (idx >= 0 && anim.drawOrder[idx].offsets) {
         const n = this.slots.length;
-        const order = new Array(n).fill(-1);
-        const unchanged = [];
-        const moved = new Set();
-        for (const o of anim.drawOrder[idx].offsets) {
-          const si = this.slotIndexByName[o.slot];
-          if (si === undefined) continue;
-          const targetIdx = Math.max(0, Math.min(n - 1, si + o.offset));
-          order[targetIdx] = si;
-          moved.add(si);
+        const order = this._orderScratch;
+        const unchanged = this._unchangedScratch;
+        const moved = this._movedScratch;
+        order.fill(-1);
+        moved.fill(0);
+        const offsets = anim.drawOrder[idx].offsets;
+        for (let oi = 0; oi < offsets.length; oi++) {
+          const o = offsets[oi];
+          const targetIdx = Math.max(0, Math.min(n - 1, o.si + o.offset));
+          order[targetIdx] = o.si;
+          moved[o.si] = 1;
         }
+        let uLen = 0;
         for (let i = 0; i < n; i++) {
-          if (!moved.has(i)) unchanged.push(i);
+          if (!moved[i]) unchanged[uLen++] = i;
         }
         let ui = 0;
         for (let i = 0; i < n; i++) {
-          if (order[i] === -1) order[i] = unchanged[ui++];
+          this.drawOrder[i] = order[i] === -1 ? unchanged[ui++] : order[i];
         }
-        this.drawOrder = order;
       }
     }
   }
@@ -509,16 +607,22 @@ export class SpineInstance {
 
   _findRegion(att, attName) {
     const key = att.path || att.name || attName;
-    if (this.atlas.regions[key]) return this.atlas.regions[key];
-    // Strip path prefix if needed
-    const shortKey = key.split("/").pop();
-    if (this.atlas.regions[shortKey]) return this.atlas.regions[shortKey];
-    return null;
+    const lookup = this.atlas._regionLookup;
+    if (lookup.has(key)) return lookup.get(key);
+    let region = this.atlas.regions[key] || null;
+    if (!region) {
+      const slashIdx = key.lastIndexOf("/");
+      if (slashIdx !== -1) {
+        region = this.atlas.regions[key.slice(slashIdx + 1)] || null;
+      }
+    }
+    lookup.set(key, region);
+    return region;
   }
 
-  draw(ctx, x, y, scale = 1.0, flipX = false, alpha = 1.0) {
+  draw(ctx, x, y, scale = 1.0, flipX = false, alpha = 1.0, colorFilter = null, shadow = null, blood = null) {
     if (!this.image || !this.image.complete || this.image.naturalWidth === 0) return;
-    if (this.batch?.draw(ctx, this, x, y, scale, flipX, alpha)) return;
+    if (this.batch?.draw(ctx, this, x, y, scale, flipX, alpha, colorFilter, shadow, blood)) return;
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(flipX ? -scale : scale, scale);
@@ -810,7 +914,10 @@ export class SpineAssetCache {
   createHeroFxSync(heroId, fxName) {
     if (!fxName) return null;
     const bundle = this._cache.get(`herofx:${heroId}:${fxName}`);
-    return bundle ? new SpineInstance(bundle.json, bundle.atlas, bundle.image) : null;
+    if (!bundle) return null;
+    const rig = new SpineInstance(bundle.json, bundle.atlas, bundle.image);
+    rig.batch = getSpineBatch();
+    return rig;
   }
 
   async createHeroFx(heroId, fxName) {
@@ -824,13 +931,19 @@ export class SpineAssetCache {
       `/api/atlas/herofx/${heroId}/${fxName}`,
       `/api/texture/herofx/${heroId}/${fxName}`
     );
-    return bundle ? new SpineInstance(bundle.json, bundle.atlas, bundle.image) : null;
+    if (!bundle) return null;
+    const rig = new SpineInstance(bundle.json, bundle.atlas, bundle.image);
+    rig.batch = getSpineBatch();
+    return rig;
   }
 
   createGlobalFxSync(fxName) {
     if (!fxName) return null;
     const bundle = this._cache.get(`fx:${fxName}`);
-    return bundle ? new SpineInstance(bundle.json, bundle.atlas, bundle.image) : null;
+    if (!bundle) return null;
+    const rig = new SpineInstance(bundle.json, bundle.atlas, bundle.image);
+    rig.batch = getSpineBatch();
+    return rig;
   }
 
   async createGlobalFx(fxName) {
@@ -844,6 +957,9 @@ export class SpineAssetCache {
       `/api/atlas/fx/${fxName}`,
       `/api/texture/fx/${fxName}`
     );
-    return bundle ? new SpineInstance(bundle.json, bundle.atlas, bundle.image) : null;
+    if (!bundle) return null;
+    const rig = new SpineInstance(bundle.json, bundle.atlas, bundle.image);
+    rig.batch = getSpineBatch();
+    return rig;
   }
 }

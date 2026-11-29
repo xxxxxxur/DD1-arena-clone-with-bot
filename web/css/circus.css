@@ -65,7 +65,104 @@ html, body {
   border-radius: 2px;
 }
 
-.top-controls { display: flex; align-items: center; gap: 6px; }
+.top-controls { display: flex; align-items: center; gap: 6px; position: relative; }
+
+.vfx-menu-wrap { position: relative; }
+.vfx-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 235px;
+  padding: 10px 12px;
+  background: linear-gradient(180deg, rgba(24, 15, 14, 0.97), rgba(11, 7, 7, 0.98));
+  border: 1px solid var(--border-gold);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.85), inset 0 0 14px rgba(180, 120, 45, 0.12);
+  border-radius: 3px;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.vfx-popover.hidden { display: none; }
+.vfx-popover-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--gold);
+  letter-spacing: 0.6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(138, 108, 66, 0.35);
+}
+.vfx-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--parchment);
+  cursor: pointer;
+  user-select: none;
+}
+.vfx-row:hover { color: #ffe6a3; }
+.vfx-row.vfx-sub { padding-left: 16px; font-size: 11.5px; color: #cbb89a; }
+.vfx-row input[type="checkbox"] { accent-color: #c9342c; cursor: pointer; }
+.vfx-sep { height: 1px; background: rgba(138, 108, 66, 0.25); margin: 2px 0; }
+.vfx-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 16px;
+  font-size: 11.5px;
+  color: #cbb89a;
+}
+.vfx-slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.vfx-val { color: var(--gold); font-weight: 700; font-size: 11px; }
+.vfx-slider-row input[type="range"] { width: 100%; accent-color: #c9342c; cursor: pointer; margin: 0; }
+.vfx-row.disabled, .vfx-slider-row.disabled { opacity: 0.42; pointer-events: none; }
+
+/* Armed skill enemy target preview tooltip rows */
+.stp-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #f4d78b;
+  padding-bottom: 4px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid rgba(180, 138, 76, 0.35);
+}
+.stp-guard {
+  font-size: 11.5px;
+  color: #82d4ff;
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+.stp-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 14px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #d8c7ab;
+}
+.stp-row b { font-weight: 800; }
+.stp-row.stp-db {
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px solid rgba(220, 45, 45, 0.35);
+  color: #ff5959;
+  font-weight: 800;
+}
+.stp-row.stp-db b { color: #ff3838; font-size: 13.5px; }
+.stp-row.stp-db-dim {
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px solid rgba(150, 90, 90, 0.25);
+  color: #b5958a;
+  font-size: 11.5px;
+}
+.stp-row.stp-db-dim small { font-weight: 500; color: #9c8276; }
 
 button, select, input {
   font-family: inherit;

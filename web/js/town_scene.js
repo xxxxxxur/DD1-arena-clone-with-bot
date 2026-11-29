@@ -3,7 +3,8 @@
  * Uses real game assets from dlc/1117860_arena_mp/campaign/town/ and fx/town_*
  * positioned according to arena.town.layout.darkest.
  */
-import { SpineAssetCache } from "./spine21.js";
+import { SpineAssetCache } from "./spine21.js?v=14";
+import { createPostProcessor } from "./postprocess.js?v=7";
 
 const TOWN_W = 1920;
 const TOWN_H = 1080;
@@ -63,16 +64,51 @@ const BUILDINGS = [
 export class CircusTownScene {
   constructor(canvas, onSelectBuilding) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext("2d");
+    this.postfx = createPostProcessor(canvas);
+    if (this.postfx) {
+      this.sceneCanvas = document.createElement("canvas");
+      this.ctx = this.sceneCanvas.getContext("2d", { alpha: false });
+    } else {
+      this.sceneCanvas = canvas;
+      this.ctx = canvas.getContext("2d");
+    }
     this.onSelectBuilding = onSelectBuilding;
     this.spineCache = new SpineAssetCache();
     this.lang = "zh";
     this.active = true;
     this.hoveredId = null;
+    this.vfx = { postProcess: true, bloom: true, ca: true, grain: true };
 
     this.layers = {};
     this.buildingSpines = new Map();
     this.ambientSpines = [];
+
+    this._canvasW = this.canvas.clientWidth || TOWN_W;
+    this._canvasH = this.canvas.clientHeight || TOWN_H;
+    if (typeof ResizeObserver !== "undefined") {
+      this._resizeObserver = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const cr = entry.contentRect;
+          if (cr.width > 0 && cr.height > 0) {
+            this._canvasW = cr.width;
+            this._canvasH = cr.height;
+          }
+        }
+      });
+      this._resizeObserver.observe(this.canvas);
+    }
+
+    const vigCanvas = document.createElement("canvas");
+    vigCanvas.width = TOWN_W >> 1;
+    vigCanvas.height = TOWN_H >> 1;
+    const vctx = vigCanvas.getContext("2d");
+    vctx.scale(0.5, 0.5);
+    const vig = vctx.createRadialGradient(TOWN_W * 0.5, TOWN_H * 0.45, 520, TOWN_W * 0.5, TOWN_H * 0.5, 1180);
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, "rgba(0,0,0,0.62)");
+    vctx.fillStyle = vig;
+    vctx.fillRect(0, 0, TOWN_W, TOWN_H);
+    this._vignetteCanvas = vigCanvas;
 
     this._loadAssets();
     this._bindPointer();
@@ -84,8 +120,29 @@ export class CircusTownScene {
     this.lang = lang;
   }
 
+  setVfxSettings(vfx) {
+    if (vfx) this.vfx = { ...this.vfx, ...vfx };
+  }
+
   setActive(isActive) {
-    this.active = isActive;
+    const next = !!isActive;
+    if (this.active === next) return;
+    this.active = next;
+    if (next) {
+      const cw = this.canvas.clientWidth;
+      const ch = this.canvas.clientHeight;
+      if (cw > 0 && ch > 0) {
+        this._canvasW = cw;
+        this._canvasH = ch;
+      }
+      this._lastTs = performance.now();
+      if (!this._raf) {
+        this._raf = requestAnimationFrame((ts) => this._loop(ts));
+      }
+    } else if (this._raf) {
+      cancelAnimationFrame(this._raf);
+      this._raf = 0;
+    }
   }
 
   _loadImage(key, relPath) {
@@ -127,11 +184,20 @@ export class CircusTownScene {
     }
   }
 
+  _getTownViewport(cw, ch) {
+    // Strict uniform aspect-preserving scaling (letterbox/pillarbox black bars, NEVER stretches!)
+    const scale = Math.min(cw / TOWN_W, ch / TOWN_H);
+    const ox = (cw - TOWN_W * scale) * 0.5;
+    const oy = (ch - TOWN_H * scale) * 0.5;
+    return { scale, ox, oy };
+  }
+
   _screenToTown(clientX, clientY) {
     const rect = this.canvas.getBoundingClientRect();
+    const { scale, ox, oy } = this._getTownViewport(Math.max(1, rect.width), Math.max(1, rect.height));
     return {
-      x: ((clientX - rect.left) / Math.max(1, rect.width)) * TOWN_W,
-      y: ((clientY - rect.top) / Math.max(1, rect.height)) * TOWN_H,
+      x: (clientX - rect.left - ox) / Math.max(0.001, scale),
+      y: (clientY - rect.top - oy) / Math.max(0.001, scale),
     };
   }
 
@@ -175,29 +241,39 @@ export class CircusTownScene {
   }
 
   _loop(ts) {
+    if (!this.active) {
+      this._raf = 0;
+      return;
+    }
     const dt = Math.min(0.05, (ts - this._lastTs) / 1000);
     this._lastTs = ts;
-    if (this.active) {
-      for (const entry of this.buildingSpines.values()) entry.spine.update(dt);
-      for (const amb of this.ambientSpines) amb.spine.update(dt);
-      this._draw();
-    }
+    for (const entry of this.buildingSpines.values()) entry.spine.update(dt);
+    for (const amb of this.ambientSpines) amb.spine.update(dt);
+    this._draw();
     this._raf = requestAnimationFrame((t) => this._loop(t));
   }
 
   _draw() {
     const ctx = this.ctx;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const cw = this.canvas.clientWidth || TOWN_W;
-    const ch = this.canvas.clientHeight || TOWN_H;
-    if (this.canvas.width !== Math.round(cw * dpr) || this.canvas.height !== Math.round(ch * dpr)) {
-      this.canvas.width = Math.round(cw * dpr);
-      this.canvas.height = Math.round(ch * dpr);
+    const cw = this._canvasW || TOWN_W;
+    const ch = this._canvasH || TOWN_H;
+    const targetW = Math.round(cw * dpr);
+    const targetH = Math.round(ch * dpr);
+    if (this.sceneCanvas.width !== targetW || this.sceneCanvas.height !== targetH) {
+      this.sceneCanvas.width = targetW;
+      this.sceneCanvas.height = targetH;
     }
 
     ctx.save();
-    ctx.scale((cw * dpr) / TOWN_W, (ch * dpr) / TOWN_H);
-    ctx.clearRect(0, 0, TOWN_W, TOWN_H);
+    ctx.fillStyle = "#060304";
+    ctx.fillRect(0, 0, targetW, targetH);
+    const { scale, ox, oy } = this._getTownViewport(cw, ch);
+    ctx.translate(ox * dpr, oy * dpr);
+    ctx.scale(scale * dpr, scale * dpr);
+    ctx.beginPath();
+    ctx.rect(0, 0, TOWN_W, TOWN_H);
+    ctx.clip();
 
     // 1. Sky / Circus fairground background
     if (this.layers.bg) {
@@ -276,13 +352,21 @@ export class CircusTownScene {
       ctx.restore();
     }
 
-    // Subtle gothic edge vignette
-    const vig = ctx.createRadialGradient(TOWN_W * 0.5, TOWN_H * 0.45, 520, TOWN_W * 0.5, TOWN_H * 0.5, 1180);
-    vig.addColorStop(0, "rgba(0,0,0,0)");
-    vig.addColorStop(1, "rgba(0,0,0,0.62)");
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, TOWN_W, TOWN_H);
+    // Subtle gothic edge vignette (cached offscreen radial gradient)
+    ctx.drawImage(this._vignetteCanvas, 0, 0, TOWN_W, TOWN_H);
 
     ctx.restore();
+
+    if (this.postfx?.ready) {
+      const ppOn = this.vfx.postProcess !== false;
+      this.postfx.render(this.sceneCanvas, {
+        time: performance.now() * 0.001,
+        bloomThreshold: 0.58,
+        bloomKnee: 0.28,
+        bloomIntensity: ppOn && this.vfx.bloom !== false ? 0.34 : 0,
+        caAmount: ppOn && this.vfx.ca !== false ? 0.0055 : 0,
+        grainAmount: ppOn && this.vfx.grain !== false ? 0.024 : 0,
+      });
+    }
   }
 }

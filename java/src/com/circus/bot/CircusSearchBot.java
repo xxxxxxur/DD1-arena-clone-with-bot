@@ -125,9 +125,34 @@ public class CircusSearchBot extends AbstractBot {
 
     // Per-search runtime counters
     private long deadlineNs;
+    private int nodeBudget = 0; // 0 = use wall-clock timeBudgetSec; > 0 = deterministic node budget!
+    private int wideFullCoveragePlies = 0; // > 0 disables beam truncation & LMR for ply <= wideFullCoveragePlies!
+    private boolean taperedDeepPruning = false; // Aggressive beam tapering for Ply 4-16+ long-horizon planning
     private boolean timeUp;
     private int nodesVisited;
     private int ttHits;
+
+    @Override
+    public void setStepBudget(int stepBudget) {
+        setNodeBudget(stepBudget);
+    }
+
+    @Override
+    public int stepCostPerNode() {
+        return 1;
+    }
+
+    public void setNodeBudget(int nodeBudget) {
+        this.nodeBudget = Math.max(0, nodeBudget);
+    }
+
+    public int getNodeBudget() {
+        return nodeBudget;
+    }
+
+    public int getNodesVisited() {
+        return nodesVisited;
+    }
 
     public CircusSearchBot(
             String name,
@@ -179,6 +204,9 @@ public class CircusSearchBot extends AbstractBot {
         this.bulwarkPriority = bulwarkPriority;
         this.guardBias = guardBias;
         this.controlBonus = controlBonus;
+        if (com.circus.Config.USE_STEP_BUDGET) {
+            this.nodeBudget = com.circus.Config.timeBudgetToSteps(this.timeBudgetSec);
+        }
     }
 
     public CircusSearchBot(String name, double timeBudgetSec, String profileName, Long seed, String presetId) {
@@ -244,6 +272,8 @@ public class CircusSearchBot extends AbstractBot {
         m.put("tt_hits", lastTtHits);
         m.put("elapsed_ms", Math.round(lastElapsedMs * 10.0) / 10.0);
         m.put("budget_ms", Math.round(timeBudgetSec * 1000.0));
+        m.put("step_budget", nodeBudget);
+        m.put("step_cost", stepCostPerNode());
         m.put("nps", lastElapsedMs > 0.05 ? Math.round(lastNodesVisited / (lastElapsedMs / 1000.0)) : 0L);
         m.put("best_score", Double.isFinite(lastBestScore) ? Math.round(lastBestScore * 100.0) / 100.0 : 0.0);
         if (lastBestAction != null) {
@@ -255,8 +285,20 @@ public class CircusSearchBot extends AbstractBot {
         return m;
     }
 
+    private boolean isRootBudgetExhausted() {
+        if (nodeBudget > 0) return nodesVisited >= nodeBudget;
+        return System.nanoTime() >= deadlineNs;
+    }
+
     private boolean checkDeadline() {
         if (timeUp) return true;
+        if (nodeBudget > 0) {
+            if (nodesVisited >= nodeBudget) {
+                timeUp = true;
+                return true;
+            }
+            return false;
+        }
         if ((nodesVisited & 63) == 0 && System.nanoTime() >= deadlineNs) {
             timeUp = true;
             return true;
@@ -342,10 +384,15 @@ public class CircusSearchBot extends AbstractBot {
 
         double ddPen = 0.0;
         if (u.atDeathsDoor && u.hp <= 0) {
-            ddPen = 420.0 + (oppUnacted > 0 ? 160.0 : 40.0);
-            if (u.guardedByUid != null) ddPen *= 0.55;
-            if (u.aegisBlocks > 0) ddPen *= 0.60;
-            if (u.stealthRounds > 0) ddPen *= 0.65;
+            boolean exposed = (u.guardedByUid == null && u.aegisBlocks == 0 && u.stealthRounds == 0);
+            ddPen = 580.0 + (oppUnacted > 0 ? 320.0 : 110.0);
+            if (isMine && exposed && oppUnacted > 0) {
+                // Strong urgency to rescue an exposed ally at Death's Door before opponent can execute
+                ddPen += 240.0;
+            }
+            if (u.guardedByUid != null) ddPen *= 0.50;
+            if (u.aegisBlocks > 0) ddPen *= 0.55;
+            if (u.stealthRounds > 0) ddPen *= 0.62;
             if ("flagellant".equals(u.heroId)) ddPen *= 0.72;
         }
 
@@ -398,7 +445,44 @@ public class CircusSearchBot extends AbstractBot {
             status += Math.min(1.5, u.finaleBonusPct) * 70.0;
         }
 
+        status += activeBuffsScore(u, p);
+
         return base + hpScore - ddPen - stressPen + status;
+    }
+
+    /**
+     * Evaluates active combat buffs and debuffs on a unit (symmetric for allies and enemies):
+     * positive buffs increase unit score, debuffs decrease unit score, weighted by remaining duration.
+     */
+    private static double activeBuffsScore(UnitState u, SearchProfile p) {
+        ArrayList<ActiveBuff> buffs = u.buffs;
+        int n = buffs.size();
+        if (n == 0) return 0.0;
+        double total = 0.0;
+        for (int i = 0; i < n; i++) {
+            ActiveBuff b = buffs.get(i);
+            if (b.value == 0.0) continue;
+            // Permanent combat buffs (e.g. Bolster, Finale debuff) carry higher horizon weight than 1-round buffs
+            double durW = (b.roundsLeft < 0) ? 2.2 : (0.55 + 0.35 * Math.min(4, b.roundsLeft));
+            double condScale = (b.condBit == 0) ? 1.0 : 0.65;
+            double v = b.value * durW * condScale;
+            switch (b.statId) {
+                case StatKey.PROT -> total += v * 170.0 * p.defenseWeight;
+                case StatKey.DODGE -> total += v * 2.4 * p.defenseWeight;
+                case StatKey.DMG_PCT -> total += v * 110.0 * p.damageWeight;
+                case StatKey.ACC -> total += v * 1.3;
+                case StatKey.CRIT -> total += v * 2.0;
+                case StatKey.STRESS_RES -> total += v * 0.85 * p.defenseWeight;
+                case StatKey.DEATHBLOW_RES -> total += v * (u.atDeathsDoor || u.hp <= 14 ? 2.4 : 1.1);
+                case StatKey.DAMAGE_TAKEN_PCT -> total -= v * 135.0;
+                case StatKey.CRITS_RECEIVED -> total -= v * 1.8;
+                case StatKey.HEAL_DONE_PCT, StatKey.HEAL_RECV_PCT -> total += v * 55.0;
+                case StatKey.STUN_CHANCE, StatKey.STUN_RES -> total += v * 0.6 * p.stunWeight;
+                case StatKey.DEATHBLOW_CHANCE -> total += v * 1.0 * p.killWeight;
+                default -> {}
+            }
+        }
+        return total;
     }
 
     /**
@@ -511,9 +595,9 @@ public class CircusSearchBot extends AbstractBot {
     private double evaluateStateWithProfile(ArenaEngine engine, int myTeam, SearchProfile prof, boolean includeStrategic) {
         if (engine.state.finished) {
             if (engine.state.winner != null && engine.state.winner == myTeam) {
-                return 100000.0 - engine.state.roundNum * 5.0;
+                return 100000.0 - engine.state.roundNum * 20.0 - engine.state.turnCount * 2.0;
             }
-            return -100000.0 + engine.state.roundNum * 5.0;
+            return -100000.0 + engine.state.roundNum * 20.0 + engine.state.turnCount * 2.0;
         }
 
         int oppTeam = 1 - myTeam;
@@ -689,7 +773,8 @@ public class CircusSearchBot extends AbstractBot {
                         // PRIORITY #1: ACTUAL KILL PROBABILITY
                         if (t.atDeathsDoor && t.hp <= 0) {
                             double pDb = ArenaEngine.clamp(100.0 - tstats.values[StatKey.DEATHBLOW_RES] + dbBonus, 5.0, 100.0) / 100.0;
-                            score += (pHit * pDb) * 2350.0 * p.killWeight * valW;
+                            double finisherBoost = (dbBonus >= 20.0) ? 1.18 : 1.0;
+                            score += (pHit * pDb) * 2600.0 * finisherBoost * p.killWeight * valW;
                         } else if (sdef.isFinale && expDmg >= t.hp) {
                             double pKill = pHit * ArenaEngine.clamp(expDmg / Math.max(1.0, t.hp), 0.5, 1.0);
                             score += pKill * 2300.0 * p.killWeight * valW;
@@ -855,7 +940,7 @@ public class CircusSearchBot extends AbstractBot {
                     double avgHeal = sdef.healPct != 0.0 ? t.maxHp * sdef.healPct : (sdef.healMin + sdef.healMax) * 0.5;
                     int missing = Math.max(0, t.maxHp - t.hp);
                     if (t.atDeathsDoor && t.hp <= 0) {
-                        score += (1850.0 + Math.min(missing, avgHeal) * 14.0) * p.survivalWeight * valW;
+                        score += (2150.0 + Math.min(missing, avgHeal) * 14.0) * p.survivalWeight * valW;
                     } else if (missing > 0) {
                         double frac = (double) t.hp / Math.max(1, t.maxHp);
                         double urgency = frac < 0.35 ? 2.4 : (frac < 0.65 ? 1.35 : 0.55);
@@ -1197,7 +1282,7 @@ public class CircusSearchBot extends AbstractBot {
     }
 
     private double alphabeta(ArenaEngine engine, int depth, int ply, double alpha, double beta, int myTeam) {
-        nodesVisited++;
+        nodesVisited += stepCostPerNode();
         if (engine.state.finished || checkDeadline()) {
             return evaluateState(engine, myTeam);
         }
@@ -1249,11 +1334,16 @@ public class CircusSearchBot extends AbstractBot {
                     val = simulateExpectedValue(engine, act, depth, ply, alpha, beta, myTeam, 1);
                 } else {
                     // Principal Variation Search (PVS) + Late Move Reduction (LMR) for late-ordered moves
-                    boolean lmr = depth >= 3 && i >= 2 && (ttHint == null || !ttHint.equals(act));
-                    int searchDepth = lmr ? (depth - 1) : depth;
-                    val = simulateExpectedValue(engine, act, searchDepth, ply, alpha, alpha + 0.01, myTeam, 1);
+                    // Disable LMR inside wide full-coverage front plies so no tactical reply is reduced!
+                    boolean lmr = ply > wideFullCoveragePlies && depth >= 3
+                            && (i >= 2 || (taperedDeepPruning && ply >= 5 && i >= 1))
+                            && (ttHint == null || !ttHint.equals(act));
+                    int lmrRed = (taperedDeepPruning && ply >= 5 && depth >= 4) ? 2 : 1;
+                    int searchDepth = lmr ? Math.max(1, depth - lmrRed) : depth;
+                    int innerSamples = (ply <= wideFullCoveragePlies) ? 2 : 1;
+                    val = simulateExpectedValue(engine, act, searchDepth, ply, alpha, alpha + 0.01, myTeam, innerSamples);
                     if (!timeUp && val > alpha && (lmr || val < beta)) {
-                        val = simulateExpectedValue(engine, act, depth, ply, alpha, beta, myTeam, 1);
+                        val = simulateExpectedValue(engine, act, depth, ply, alpha, beta, myTeam, innerSamples);
                     }
                 }
                 if (val > best) {
@@ -1276,11 +1366,15 @@ public class CircusSearchBot extends AbstractBot {
                 if (i == 0) {
                     val = simulateExpectedValue(engine, act, depth, ply, alpha, beta, myTeam, 1);
                 } else {
-                    boolean lmr = depth >= 3 && i >= 2 && (ttHint == null || !ttHint.equals(act));
-                    int searchDepth = lmr ? (depth - 1) : depth;
-                    val = simulateExpectedValue(engine, act, searchDepth, ply, beta - 0.01, beta, myTeam, 1);
+                    boolean lmr = ply > wideFullCoveragePlies && depth >= 3
+                            && (i >= 2 || (taperedDeepPruning && ply >= 5 && i >= 1))
+                            && (ttHint == null || !ttHint.equals(act));
+                    int lmrRed = (taperedDeepPruning && ply >= 5 && depth >= 4) ? 2 : 1;
+                    int searchDepth = lmr ? Math.max(1, depth - lmrRed) : depth;
+                    int innerSamples = (ply <= wideFullCoveragePlies) ? 2 : 1;
+                    val = simulateExpectedValue(engine, act, searchDepth, ply, beta - 0.01, beta, myTeam, innerSamples);
                     if (!timeUp && val < beta && (lmr || val > alpha)) {
-                        val = simulateExpectedValue(engine, act, depth, ply, alpha, beta, myTeam, 1);
+                        val = simulateExpectedValue(engine, act, depth, ply, alpha, beta, myTeam, innerSamples);
                     }
                 }
                 if (val < best) {
@@ -1332,38 +1426,118 @@ public class CircusSearchBot extends AbstractBot {
 
     /** Hook for subclasses to customize per-ply internal beam width. */
     protected int nodeBeamWidth(int depth, int ply) {
+        if (ply <= wideFullCoveragePlies) return Integer.MAX_VALUE;
+        if (wideFullCoveragePlies > 0 && ply == wideFullCoveragePlies + 1) {
+            // Ply 3 wide near-complete coverage (skips only obvious PASS/bottom blunders)
+            return Math.max(14, branchWidth * 2);
+        }
+        if (taperedDeepPruning) {
+            // Aggressive tapered pruning for long-horizon planning (Ply 4..16+) without
+            // affecting short-term Phase-1 3-ply precision!
+            if (ply <= 2) return 5;
+            if (ply <= 4) return 3;
+            return 2;
+        }
         return (depth >= 3) ? branchWidth : (depth == 2 ? Math.max(3, branchWidth - 1) : Math.max(2, branchWidth - 2));
     }
 
-    /** Allows specialized evaluators to include additional state in their transposition keys. */
+    /**
+     * Tolerant structural Transposition Table hash:
+     * - Preserves exact structural invariants: activeTeam, lockedActorUid, and per-unit
+     *   alive/corpse, atDeathsDoor, rank, afflicted/virtuous, acted/stunned/dazed, aegis,
+     *   mark/stealth/riposte/guard presence, and beast form.
+     * - Quantizes continuous/noisy values with generous tolerances so near-identical states
+     *   share TT entries: HP (exact 0, coarse 8-HP buckets above 8), Stress (25-pt buckets),
+     *   Bleed/Blight DoT total (coarse bands), and Horror total (coarse bands).
+     */
     protected long searchStateHash(ArenaEngine engine) {
-        if (!detailedTtHash) return engine.computeStateHash();
-        long h = engine.computeStateHash() ^ (engine.state.turnCount * 0x9E3779B97F4A7C15L);
+        GameState s = engine.state;
+        long h = 0x9E3779B97F4A7C15L;
+        h = mixHash(h, ((long) s.activeTeam << 16) | (s.finished ? 1L : 0L)
+                | (s.lockedActorUid != null ? ((long) s.lockedActorUid.hashCode() << 20) : 0L));
+
         for (int t = 0; t < 2; t++) {
-            ArrayList<UnitState> team = engine.state.teams[t];
-            for (int ui = 0, un = team.size(); ui < un; ui++) {
-                UnitState u = team.get(ui);
-                h = Long.rotateLeft(h, 11) ^ u.uid.hashCode();
-                if (!u.skillUses.isEmpty()) h = h * 31 + u.skillUses.hashCode();
-                if (!u.skillCooldowns.isEmpty()) h = h * 31 + u.skillCooldowns.hashCode();
-                if (u.guardingUid != null) h = h * 31 + u.guardingUid.hashCode();
-                if (u.guardedByUid != null) h = h * 31 + u.guardedByUid.hashCode();
-                if (u.traitId != null) h = h * 31 + u.traitId.hashCode();
-                h = h * 31 + u.corpseRounds + u.freshStatusMask * 17L;
-                ArrayList<ActiveBuff> buffs = u.buffs;
-                for (int bi = 0, bn = buffs.size(); bi < bn; bi++) {
-                    ActiveBuff b = buffs.get(bi);
-                    h = Long.rotateLeft(h, 9) ^ Double.doubleToLongBits(b.value);
-                    h = h * 31 + b.statId + b.condBit * 17L + b.roundsLeft * 127L + (b.freshThisTurn ? 1 : 0);
+            ArrayList<UnitState> team = s.teams[t];
+            for (int i = 0, n = team.size(); i < n; i++) {
+                UnitState u = team.get(i);
+                long uh = (u.uid.hashCode() & 0xFFFFL);
+                if (!u.alive) {
+                    h = mixHash(h, uh ^ 0xDEAD0000L);
+                    continue;
                 }
+                if (u.isCorpse) {
+                    h = mixHash(h, uh ^ ((long) u.rank << 20) ^ 0xC0795E00L);
+                    continue;
+                }
+                // Exact structural invariants (濒死、位置、折磨/美德、行动点/控制、护盾/反击/守护/潜行/标记)
+                long flags = (u.atDeathsDoor ? 1L : 0L)
+                        | (u.isAfflicted ? 2L : 0L)
+                        | (u.isVirtuous ? 4L : 0L)
+                        | (u.actedThisRound ? 8L : 0L)
+                        | (u.stunned ? 16L : 0L)
+                        | (u.dazed ? 32L : 0L)
+                        | (u.isBeast ? 64L : 0L)
+                        | (u.markedRounds > 0 ? 128L : 0L)
+                        | (u.stealthRounds > 0 ? 256L : 0L)
+                        | (u.riposteRounds > 0 ? 512L : 0L)
+                        | (u.guardedByUid != null ? 1024L : 0L)
+                        | (u.guardingUid != null ? 2048L : 0L);
+
+                // Generous tolerance buckets for HP / Stress / DoT / Horror
+                int hpBucket = (u.hp <= 0) ? 0
+                        : (u.hp <= 8 ? (1 + (u.hp - 1) / 4) : (3 + (u.hp - 9) / 8));
+                int stressBucket = (u.stress < 160) ? (u.stress / 25) : (7 + (u.stress - 160) / 15);
+
+                int dotTotal = 0;
+                int horrorTotal = 0;
+                int hasRegen = 0;
                 ArrayList<ActiveDot> dots = u.dots;
                 for (int di = 0, dn = dots.size(); di < dn; di++) {
                     ActiveDot d = dots.get(di);
-                    h = Long.rotateLeft(h, 7) ^ (d.kind + d.amount * 31L + d.roundsLeft * 997L);
+                    int rem = Math.min(d.roundsLeft, 3);
+                    if (d.kind == Models.DOT_BLEED || d.kind == Models.DOT_BLIGHT) {
+                        dotTotal += d.amount * rem;
+                    } else if (d.kind == Models.DOT_HORROR) {
+                        horrorTotal += d.amount * rem;
+                    } else if (d.kind == Models.DOT_REGEN) {
+                        hasRegen = 1;
+                    }
                 }
+                int dotBucket = (dotTotal == 0) ? 0 : (dotTotal <= 8 ? 1 : (dotTotal <= 18 ? 2 : 3));
+                int horrorBucket = (horrorTotal == 0) ? 0 : (horrorTotal <= 15 ? 1 : 2);
+
+                // Coarse defense-buff signature (distinguishes major PROT vs DODGE buffs without exact-buff aliasing)
+                double protBuff = 0.0, dodgeBuff = 0.0;
+                ArrayList<ActiveBuff> buffs = u.buffs;
+                for (int bi = 0, bn = buffs.size(); bi < bn; bi++) {
+                    ActiveBuff b = buffs.get(bi);
+                    if (b.statId == StatKey.PROT) protBuff += b.value;
+                    else if (b.statId == StatKey.DODGE) dodgeBuff += b.value;
+                }
+                int protBucket = (int) Math.round(protBuff * 5.0) & 0xF;
+                int dodgeBucket = (int) Math.round(dodgeBuff / 15.0) & 0xF;
+
+                long packed = ((long) u.rank << 48)
+                        | ((long) hpBucket << 40)
+                        | ((long) stressBucket << 32)
+                        | ((long) u.aegisBlocks << 28)
+                        | ((long) dotBucket << 24)
+                        | ((long) horrorBucket << 20)
+                        | ((long) hasRegen << 19)
+                        | ((long) protBucket << 15)
+                        | ((long) dodgeBucket << 11)
+                        | flags;
+                h = mixHash(h, uh ^ (packed * 0x9E3779B97F4A7C15L));
             }
         }
         return h;
+    }
+
+    private static long mixHash(long h, long v) {
+        long z = h ^ (v + 0x9E3779B97F4A7C15L);
+        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+        return z ^ (z >>> 31);
     }
 
     @Override
@@ -1413,7 +1587,7 @@ public class CircusSearchBot extends AbstractBot {
         int completedDepth = 0;
 
         for (int depth = 1; depth <= maxDepth; depth++) {
-            if (System.nanoTime() >= deadlineNs) break;
+            if (isRootBudgetExhausted()) break;
             Action iterBestAct = bestAction;
             double iterBestVal = -1e12;
             double alpha = -1e12;
@@ -1422,7 +1596,7 @@ public class CircusSearchBot extends AbstractBot {
             double priorW = rootPriorWeight(depth);
 
             for (int idx = 0, rn = rootMoves.size(); idx < rn; idx++) {
-                if (System.nanoTime() >= deadlineNs) {
+                if (isRootBudgetExhausted()) {
                     completedAll = false;
                     timeUp = true;
                     break;
@@ -1472,6 +1646,134 @@ public class CircusSearchBot extends AbstractBot {
         this.lastBestScore = bestOverallScore;
         this.lastBestAction = bestAction;
         return bestAction;
+    }
+
+    /**
+     * Prepare this bot's pooled Transposition Table and killer tables once at the start of a
+     * root turn for unified iterative-deepening deep probes.
+     */
+    public void beginDeepSearchTurn() {
+        ensureTt();
+        this.nodesVisited = 0;
+        this.ttHits = 0;
+        this.lastNodesVisited = 0;
+        this.lastTtHits = 0;
+        this.timeUp = false;
+        for (int i = 0; i < MAX_KILLER_PLY; i++) {
+            killers[i][0] = null;
+            killers[i][1] = null;
+        }
+    }
+
+    /**
+     * Single-depth Alpha-Beta + Quiescence probe reusing the active turn's TT and killer tables,
+     * with caller-supplied {@code [alpha, beta]} bounds and either wall-clock {@code deadlineNs}
+     * (when {@code maxTotalNodes <= 0}) or deterministic {@code maxTotalNodes} budget.
+     * Returns {@link Double#NaN} if aborted due to budget exhaustion.
+     */
+    public double probeAtDepth(ArenaEngine engine, int myTeam, int depth, double alpha, double beta, long deadlineNs) {
+        return probeAtDepth(engine, myTeam, depth, alpha, beta, deadlineNs, 0);
+    }
+
+    public double probeAtDepth(
+            ArenaEngine engine,
+            int myTeam,
+            int depth,
+            double alpha,
+            double beta,
+            long deadlineNs,
+            int maxTotalNodes
+    ) {
+        return probeAtDepth(engine, myTeam, depth, alpha, beta, deadlineNs, maxTotalNodes, 0);
+    }
+
+    public double probeAtDepth(
+            ArenaEngine engine,
+            int myTeam,
+            int depth,
+            double alpha,
+            double beta,
+            long deadlineNs,
+            int maxTotalNodes,
+            int wideFrontPlies
+    ) {
+        return probeAtDepth(engine, myTeam, depth, alpha, beta, deadlineNs, maxTotalNodes, wideFrontPlies, false);
+    }
+
+    public double probeAtDepth(
+            ArenaEngine engine,
+            int myTeam,
+            int depth,
+            double alpha,
+            double beta,
+            long deadlineNs,
+            int maxTotalNodes,
+            int wideFrontPlies,
+            boolean taperedDeep
+    ) {
+        if (engine.state.finished || depth <= 0) {
+            return evaluateState(engine, myTeam);
+        }
+        if (tt == null) ensureTt();
+        int prevBudget = this.nodeBudget;
+        int prevWide = this.wideFullCoveragePlies;
+        boolean prevTapered = this.taperedDeepPruning;
+        this.nodeBudget = maxTotalNodes;
+        this.wideFullCoveragePlies = Math.max(0, wideFrontPlies);
+        this.taperedDeepPruning = taperedDeep;
+        this.deadlineNs = deadlineNs;
+        this.timeUp = false;
+        try {
+            double v = alphabeta(engine, depth, 1, alpha, beta, myTeam);
+            return this.timeUp ? Double.NaN : v;
+        } finally {
+            this.nodeBudget = prevBudget;
+            this.wideFullCoveragePlies = prevWide;
+            this.taperedDeepPruning = prevTapered;
+            this.lastNodesVisited = this.nodesVisited;
+            this.lastTtHits = this.ttHits;
+        }
+    }
+
+    /**
+     * Deep multi-ply Alpha-Beta + Quiescence value probe from an arbitrary game state,
+     * reusing this bot's pooled Transposition Table and leaf evaluator (including neural
+     * {@link DeepSetsBot} leaf evaluation when called on a subclass).
+     *
+     * Used by {@link AdaptiveStochasticBot} for Hybrid-3 (ply 4..10+) selective deep extension
+     * without affecting {@link #chooseAction} behavior.
+     */
+    public double evaluateDeepValue(ArenaEngine engine, int myTeam, long budgetNs, int maxSearchDepth, boolean resetGen) {
+        if (engine.state.finished) {
+            return evaluateState(engine, myTeam);
+        }
+        long tStart = System.nanoTime();
+        this.deadlineNs = tStart + Math.max(1_000_000L, budgetNs);
+        this.timeUp = false;
+        this.nodesVisited = 0;
+        if (resetGen) {
+            ensureTt();
+            for (int i = 0; i < MAX_KILLER_PLY; i++) {
+                killers[i][0] = null;
+                killers[i][1] = null;
+            }
+        } else if (tt == null) {
+            ensureTt();
+        }
+
+        double bestVal = evaluateState(engine, myTeam);
+        int limit = Math.max(1, Math.min(maxSearchDepth, this.maxDepth));
+        for (int d = 1; d <= limit; d++) {
+            if (System.nanoTime() >= deadlineNs) break;
+            double v = alphabeta(engine, d, 1, -1e12, 1e12, myTeam);
+            if (!timeUp) {
+                bestVal = v;
+                this.lastDepthReached = d;
+            } else {
+                break;
+            }
+        }
+        return bestVal;
     }
 
     private void ensureTt() {

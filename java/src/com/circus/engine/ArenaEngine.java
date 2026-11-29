@@ -43,6 +43,27 @@ public final class ArenaEngine {
      */
     public int searchOutcomeMode = 0;
 
+    /**
+     * Optional pluggable stochastic oracle for exact probability-transition enumeration
+     * and adaptive stochastic search. {@code null} uses the fast {@link #rng} path directly.
+     */
+    public ChanceOracle chanceOracle = null;
+
+    private boolean rollPct(double pct, ChanceOracle.EventKind kind) {
+        if (chanceOracle != null) return chanceOracle.bernoulliPct(pct, kind);
+        return rng.nextDouble() * 100.0 < pct;
+    }
+
+    private int rollIntInclusive(int lo, int hi, ChanceOracle.EventKind kind) {
+        if (chanceOracle != null) return chanceOracle.uniformIntInclusive(lo, hi, kind);
+        return rng.nextIntInclusive(lo, hi);
+    }
+
+    private int rollInt(int bound, ChanceOracle.EventKind kind) {
+        if (chanceOracle != null) return chanceOracle.uniformInt(bound, kind);
+        return rng.nextInt(bound);
+    }
+
     /** Reusable calculation buffers. Confine to one search thread; step clones sequentially. */
     public static final class SearchScratch {
         private final EffectiveStats a = new EffectiveStats();
@@ -940,8 +961,8 @@ public final class ArenaEngine {
                 if (tdef.turnHealSelf > 0) {
                     applyHeal(actor, tdef.turnHealSelf, events, tdef.id, null);
                 }
-                if (tdef.turnStressSelf != 0 && rng.nextDouble() < 0.45) {
-                    int bIdx = tdef.barksEn.length > 0 ? rng.nextInt(tdef.barksEn.length) : 0;
+                if (tdef.turnStressSelf != 0 && rollPct(45.0, ChanceOracle.EventKind.TRAIT_BARK_STRESS)) {
+                    int bIdx = (chanceOracle == null && tdef.barksEn.length > 0) ? rng.nextInt(tdef.barksEn.length) : 0;
                     if (events != null) {
                         events.add(new CombatEvent("BARK", mapOf(
                                 "unit_uid", actor.uid, "trait", tdef.id,
@@ -951,8 +972,8 @@ public final class ArenaEngine {
                     }
                     applyStress(actor, tdef.turnStressSelf, events, tdef.id);
                 }
-                if (tdef.turnStressAllies != 0 && rng.nextDouble() < 0.45) {
-                    int bIdx = tdef.barksEn.length > 0 ? rng.nextInt(tdef.barksEn.length) : 0;
+                if (tdef.turnStressAllies != 0 && rollPct(45.0, ChanceOracle.EventKind.TRAIT_BARK_STRESS)) {
+                    int bIdx = (chanceOracle == null && tdef.barksEn.length > 0) ? rng.nextInt(tdef.barksEn.length) : 0;
                     if (events != null) {
                         events.add(new CombatEvent("BARK", mapOf(
                                 "unit_uid", actor.uid, "trait", tdef.id,
@@ -979,7 +1000,7 @@ public final class ArenaEngine {
         uses.put(sdef.id, uses.getOrDefault(sdef.id, 0) + 1);
         List<String> actualTargetUids = targetUids;
         if (sdef.randomTarget && !targetUids.isEmpty()) {
-            actualTargetUids = List.of(targetUids.get(rng.nextInt(targetUids.size())));
+            actualTargetUids = List.of(targetUids.get(rollInt(targetUids.size(), ChanceOracle.EventKind.RANDOM_TARGET)));
         }
         if (sdef.cooldown > 0) {
             actor.mutableSkillCooldowns().put(sdef.id, sdef.cooldown + 1);
@@ -1064,7 +1085,7 @@ public final class ArenaEngine {
             if (events != null) events.add(new CombatEvent("STATUS_APPLIED", mapOf("unit_uid", actor.uid, "status", "aegis", "amount", sdef.aegisBlocks)));
         }
         if (sdef.selfHealMax > 0) {
-            int amt = rng.nextIntInclusive(sdef.selfHealMin, sdef.selfHealMax);
+            int amt = rollIntInclusive(sdef.selfHealMin, sdef.selfHealMax, ChanceOracle.EventKind.HEAL_ROLL);
             applyHeal(actor, amt, events, sdef.id, actor);
         }
         if (sdef.clearsSelfDebuffs) {
@@ -1077,7 +1098,7 @@ public final class ArenaEngine {
         }
         if (sdef.selfBleed != null) {
             computeEffectiveStats(actor, null, "", scratchStatsC);
-            if (rng.nextDouble() * 100.0 < sdef.selfBleedChance - scratchStatsC.values[StatKey.BLEED_RES]) {
+            if (rollPct(sdef.selfBleedChance - scratchStatsC.values[StatKey.BLEED_RES], ChanceOracle.EventKind.BLEED)) {
                 actor.dots.add(new ActiveDot(Models.DOT_BLEED, sdef.selfBleed[0], sdef.selfBleed[1], sdef.id));
                 if (events != null) events.add(new CombatEvent("STATUS_APPLIED", mapOf("unit_uid", actor.uid, "status", "bleed", "amount", sdef.selfBleed[0])));
             }
@@ -1093,7 +1114,7 @@ public final class ArenaEngine {
         }
         if (sdef.partyStressHeal > 0) {
             for (UnitState ally : livingHeroes(actor.team)) {
-                if (sdef.stressHealChance >= 100 || rng.nextDouble() * 100.0 < sdef.stressHealChance) {
+                if (sdef.stressHealChance >= 100 || rollPct(sdef.stressHealChance, ChanceOracle.EventKind.STRESS_HEAL_CHANCE)) {
                     computeEffectiveStats(actor, null, "", scratchStatsC);
                     int amount = pyRound(sdef.partyStressHeal * (1.0 + scratchStatsC.values[StatKey.STRESS_HEAL_PCT]));
                     healStress(ally, amount, events, sdef.id);
@@ -1111,13 +1132,15 @@ public final class ArenaEngine {
 
         if (sdef.isAttack && !sdef.isRanged && actor.hasTrinketFlag(UnitState.TF_CROWN_OF_THORNS)) {
             computeEffectiveStats(actor, null, "", scratchStatsC);
-            if (rng.nextDouble() * 100.0 < 50.0 + buffSum(actor, StatKey.BLEED_CHANCE) - scratchStatsC.values[StatKey.BLEED_RES]) {
+            if (rollPct(50.0 + buffSum(actor, StatKey.BLEED_CHANCE) - scratchStatsC.values[StatKey.BLEED_RES], ChanceOracle.EventKind.BLEED)) {
                 actor.dots.add(new ActiveDot(Models.DOT_BLEED, 2, 3, "crown_of_thorns"));
             }
         }
 
-        // Resolve targets
+        // Resolve targets in 4 phases for attacks:
+        // Phase 1: Attack damage  ->  Phase 2: Riposte damage  ->  Phase 3: Attack effects  ->  Phase 4: Riposte effects
         ArrayList<UnitState> riposteResponders = null;
+        ArrayList<AttackHitRecord> pendingAttackEffects = null;
         int enemyTeam = 1 - actor.team;
 
         for (int ti = 0, tn = actualTargetUids.size(); ti < tn; ti++) {
@@ -1143,9 +1166,14 @@ public final class ArenaEngine {
                     }
                 }
 
-                resolveAttackTarget(actor, hdef, sdef, actualTarget, events);
-                if (sdef.triggersRiposte()
-                        && actualTarget.alive && !actualTarget.isCorpse && !actualTarget.stunned && actualTarget.riposteRounds > 0) {
+                boolean canRipostePre = sdef.triggersRiposte()
+                        && actualTarget.alive && !actualTarget.isCorpse && !actualTarget.stunned && actualTarget.riposteRounds > 0;
+                AttackHitRecord hitRec = resolveAttackDamage(actor, hdef, sdef, actualTarget, events);
+                if (hitRec != null) {
+                    if (pendingAttackEffects == null) pendingAttackEffects = new ArrayList<>(4);
+                    pendingAttackEffects.add(hitRec);
+                }
+                if (canRipostePre && actualTarget.alive && !actualTarget.isCorpse) {
                     if (riposteResponders == null) riposteResponders = new ArrayList<>(2);
                     if (!riposteResponders.contains(actualTarget)) {
                         riposteResponders.add(actualTarget);
@@ -1154,7 +1182,7 @@ public final class ArenaEngine {
             }
         }
 
-        // Self buffs (applied AFTER target resolution, marked fresh so they don't tick down on cast turn!)
+        // Self buffs (applied AFTER target damage, marked fresh so they don't tick down on cast turn!)
         for (BuffDef bd : sdef.selfBuffs) {
             actor.buffs.add(ActiveBuff.fromDefFresh(bd, true));
         }
@@ -1189,12 +1217,31 @@ public final class ArenaEngine {
             actor.buffs.add(new ActiveBuff(StatKey.DAZE, 0, "daze", 1.0, 3, "finale", false, true));
         }
 
-        // Trigger Riposte counter-attacks
+        // Phase 2: Riposte counter-attack damage (before attack secondary effects such as Stun)
+        ArrayList<RiposteHitRecord> pendingRiposteEffects = null;
         if (riposteResponders != null) {
             for (int i = 0, n = riposteResponders.size(); i < n; i++) {
                 UnitState resp = riposteResponders.get(i);
-                if (!actor.alive || !resp.alive || resp.stunned) continue;
-                executeRiposte(resp, actor, events);
+                if (!actor.alive || !resp.alive || resp.isCorpse || resp.stunned) continue;
+                RiposteHitRecord ripRec = executeRiposteDamage(resp, actor, events);
+                if (ripRec != null) {
+                    if (pendingRiposteEffects == null) pendingRiposteEffects = new ArrayList<>(2);
+                    pendingRiposteEffects.add(ripRec);
+                }
+            }
+        }
+
+        // Phase 3: Attack secondary effects (stress, mark, dots, stun/daze, debuffs, push/pull)
+        if (pendingAttackEffects != null) {
+            for (int i = 0, n = pendingAttackEffects.size(); i < n; i++) {
+                resolveAttackEffects(pendingAttackEffects.get(i), events);
+            }
+        }
+
+        // Phase 4: Riposte secondary effects (e.g., shield_spike bleed)
+        if (pendingRiposteEffects != null) {
+            for (int i = 0, n = pendingRiposteEffects.size(); i < n; i++) {
+                resolveRiposteEffects(pendingRiposteEffects.get(i), events);
             }
         }
     }
@@ -1212,11 +1259,11 @@ public final class ArenaEngine {
         if (sdef.healMax > 0 || sdef.healPct != 0.0) {
             int baseAmt = sdef.healPct != 0.0
                     ? pyRound(target.maxHp * sdef.healPct)
-                    : rng.nextIntInclusive(sdef.healMin, sdef.healMax);
+                    : rollIntInclusive(sdef.healMin, sdef.healMax, ChanceOracle.EventKind.HEAL_ROLL);
             applyHeal(target, baseAmt, events, sdef.id, actor);
             if (sdef.bleed != null && target.alive) {
                 computeEffectiveStats(target, null, "", scratchStatsB);
-                if (rng.nextDouble() * 100.0 < Math.max(0.0, sdef.bleed.chance - scratchStatsB.values[StatKey.BLEED_RES])) {
+                if (rollPct(Math.max(0.0, sdef.bleed.chance - scratchStatsB.values[StatKey.BLEED_RES]), ChanceOracle.EventKind.BLEED)) {
                     target.dots.add(new ActiveDot(Models.DOT_BLEED, sdef.bleed.amount, sdef.bleed.rounds, sdef.id));
                     if (events != null) {
                         events.add(new CombatEvent("STATUS_APPLIED", mapOf(
@@ -1226,7 +1273,7 @@ public final class ArenaEngine {
                 }
             }
         }
-        if (sdef.stressHeal > 0 && (sdef.stressHealChance >= 100 || rng.nextDouble() * 100.0 < sdef.stressHealChance)) {
+        if (sdef.stressHeal > 0 && (sdef.stressHealChance >= 100 || rollPct(sdef.stressHealChance, ChanceOracle.EventKind.STRESS_HEAL_CHANCE))) {
             computeEffectiveStats(actor, null, "", scratchStatsA);
             int amount = pyRound(sdef.stressHeal * (1.0 + scratchStatsA.values[StatKey.STRESS_HEAL_PCT]));
             healStress(target, amount, events, sdef.id);
@@ -1275,15 +1322,164 @@ public final class ArenaEngine {
         }
     }
 
-    private void resolveAttackTarget(UnitState actor, HeroDef hdef, SkillDef sdef, UnitState target, List<CombatEvent> events) {
+    private double computeAttackDamageMultiplier(
+            UnitState actor, SkillDef sdef, UnitState target, EffectiveStats astats,
+            boolean isMarked, boolean isBleeding, boolean isBlighted
+    ) {
+        double mult = 1.0 + sdef.dmgMod + astats.values[StatKey.DMG_PCT];
+        if ("sidearm".equals(sdef.id)) {
+            boolean anyActed = false;
+            ArrayList<UnitState> teamUnits = state.teams[actor.team];
+            for (int i = 0, n = teamUnits.size(); i < n; i++) {
+                UnitState u = teamUnits.get(i);
+                if (u.alive && !u.isCorpse && u.actedThisRound) {
+                    anyActed = true;
+                    break;
+                }
+            }
+            if (!anyActed) mult += 0.30;
+        }
+        if (isMarked) mult += sdef.bonusDmgVsMarked + astats.values[StatKey.DMG_VS_MARKED_PCT];
+        if (isBleeding) mult += sdef.bonusDmgVsBleed + astats.values[StatKey.DMG_VS_BLEED_PCT];
+        if (isBlighted) mult += sdef.bonusDmgVsBlight + astats.values[StatKey.DMG_VS_BLIGHT_PCT];
+        if (target.stunned) {
+            mult += sdef.bonusDmgVsStunned + astats.values[StatKey.DMG_VS_STUNNED_PCT];
+        } else if (target.dazed && "finish_him".equals(sdef.id)) {
+            mult += 0.30;
+        }
+        if (target.guardedByUid != null) mult += sdef.bonusDmgVsGuarded;
+        if (sdef.isFinale) mult += astats.values[StatKey.FINALE_DAMAGE];
+        if ("rake".equals(sdef.id)) mult += astats.values[StatKey.RAKE_DMG_PCT];
+        return Math.max(0.10, mult);
+    }
+
+    private static final class AttackHitRecord {
+        final UnitState actor;
+        final SkillDef sdef;
+        final UnitState target;
+        final boolean isCrit;
+        final double aStressDmgPct;
+        final double aBleedChance;
+        final double aBlightChance;
+        final double aBlightDuration;
+        final double aDebuffChance;
+        final double aHorrorDuration;
+        final double aStunChance;
+        final double aMoveChance;
+        final double tDebuffRes;
+        final double tStunRes;
+        final double tBleedRes;
+        final double tBlightRes;
+        final double tMoveRes;
+
+        AttackHitRecord(
+                UnitState actor, SkillDef sdef, UnitState target, boolean isCrit,
+                double aStressDmgPct, double aBleedChance, double aBlightChance, double aBlightDuration,
+                double aDebuffChance, double aHorrorDuration, double aStunChance, double aMoveChance,
+                double tDebuffRes, double tStunRes, double tBleedRes, double tBlightRes, double tMoveRes
+        ) {
+            this.actor = actor;
+            this.sdef = sdef;
+            this.target = target;
+            this.isCrit = isCrit;
+            this.aStressDmgPct = aStressDmgPct;
+            this.aBleedChance = aBleedChance;
+            this.aBlightChance = aBlightChance;
+            this.aBlightDuration = aBlightDuration;
+            this.aDebuffChance = aDebuffChance;
+            this.aHorrorDuration = aHorrorDuration;
+            this.aStunChance = aStunChance;
+            this.aMoveChance = aMoveChance;
+            this.tDebuffRes = tDebuffRes;
+            this.tStunRes = tStunRes;
+            this.tBleedRes = tBleedRes;
+            this.tBlightRes = tBlightRes;
+            this.tMoveRes = tMoveRes;
+        }
+    }
+
+    private static final class RiposteHitRecord {
+        final UnitState responder;
+        final UnitState attacker;
+        final double rBleedChance;
+        final double tBleedRes;
+
+        RiposteHitRecord(UnitState responder, UnitState attacker, double rBleedChance, double tBleedRes) {
+            this.responder = responder;
+            this.attacker = attacker;
+            this.rBleedChance = rBleedChance;
+            this.tBleedRes = tBleedRes;
+        }
+    }
+
+    private AttackHitRecord resolveAttackDamage(UnitState actor, HeroDef hdef, SkillDef sdef, UnitState target, List<CombatEvent> events) {
         EffectiveStats astats = computeEffectiveStats(actor, target, sdef.isRanged ? "ranged" : "melee", scratchStatsA);
         EffectiveStats tstats = computeEffectiveStats(target, null, "", scratchStatsB);
 
         double hitChance = target.isCorpse ? 100.0
                 : computeHitChance(sdef.acc + astats.values[StatKey.ACC], tstats.values[StatKey.DODGE]);
 
+        // Optional AoE high-HP target folding (no extra worldlines for non-critical AoE targets)
+        if (sdef.isAoe && chanceOracle != null && !target.isCorpse && !target.atDeathsDoor && target.hp > 0) {
+            boolean isBleedingPre = target.hasDotKind(Models.DOT_BLEED);
+            boolean isBlightedPre = target.hasDotKind(Models.DOT_BLIGHT);
+            boolean isMarkedPre = target.markedRounds > 0;
+            double critChPre = astats.values[StatKey.CRIT] + sdef.critMod + tstats.values[StatKey.CRITS_RECEIVED];
+            if (sdef.isFinale) critChPre += astats.values[StatKey.FINALE_CRIT];
+            if (isMarkedPre) critChPre += sdef.bonusCritVsMarked;
+            if (isBleedingPre) critChPre += sdef.bonusCritVsBleed;
+            if (isBlightedPre) critChPre += sdef.bonusCritVsBlight;
+            double effCritPre = clamp(critChPre, 0.0, 100.0);
+
+            int maxCritDmg = 0;
+            double expectedHitDmg = 0.0;
+            if (sdef.dmgMod > -1.0) {
+                int lo = ("abomination".equals(hdef.id) && actor.isBeast) ? hdef.beastDmgMin : hdef.dmgMin;
+                int hi = ("abomination".equals(hdef.id) && actor.isBeast) ? hdef.beastDmgMax : hdef.dmgMax;
+                double mult = computeAttackDamageMultiplier(actor, sdef, target, astats, isMarkedPre, isBleedingPre, isBlightedPre);
+                double protFactor = sdef.armorPiercing ? 1.0
+                        : (1.0 - Math.max(0.0, tstats.values[StatKey.PROT] - astats.values[StatKey.ARMOR_PIERCE]));
+                double dmgScale = mult * protFactor * (1.0 + tstats.values[StatKey.DAMAGE_TAKEN_PCT]);
+                maxCritDmg = Math.max(1, (int) Math.ceil(hi * 1.5 * dmgScale));
+                double pCrit = effCritPre / 100.0;
+                double avgNonCrit = Math.max(1.0, ((lo + hi) * 0.5) * dmgScale + 0.5);
+                expectedHitDmg = (target.aegisBlocks > 0) ? 0.0 : ((1.0 - pCrit) * avgNonCrit + pCrit * maxCritDmg);
+            }
+            int trinketStressPre = 0;
+            if (!sdef.isRanged) {
+                for (TrinketDef td : actor.trinketDefs) trinketStressPre += td.onHitStress;
+            }
+            double stressScale = Math.max(0.25, 1.0 + astats.values[StatKey.STRESS_DMG_PCT]);
+            int maxStressDmg = (sdef.stressDmg + 10 + trinketStressPre) > 0
+                    ? pyRound((sdef.stressDmg + 10 + trinketStressPre) * stressScale) : 0;
+
+            if (chanceOracle.shouldFoldAoeTarget(actor, sdef, target, maxCritDmg, maxStressDmg)) {
+                double pHit = hitChance / 100.0;
+                double pCrit = effCritPre / 100.0;
+                double expectedDmg = pHit * expectedHitDmg;
+                int appliedChip = 0;
+                if (target.aegisBlocks == 0 && expectedDmg > 0.0 && target.hp > 1) {
+                    appliedChip = Math.min(target.hp - 1, Math.max(0, pyRound(expectedDmg)));
+                    target.hp -= appliedChip;
+                }
+                double expectedStress = pHit * pyRound((sdef.stressDmg + pCrit * 10.0 + trinketStressPre) * stressScale);
+                double expectedDot = 0.0;
+                if (sdef.bleed != null) {
+                    double pB = clamp(sdef.bleed.chance + astats.values[StatKey.BLEED_CHANCE] + pCrit * 20.0 - tstats.values[StatKey.BLEED_RES], 0.0, 100.0) / 100.0;
+                    expectedDot += pHit * pB * sdef.bleed.amount * sdef.bleed.rounds;
+                }
+                if (sdef.blight != null) {
+                    double pBl = clamp(sdef.blight.chance + astats.values[StatKey.BLIGHT_CHANCE] + pCrit * 20.0 - tstats.values[StatKey.BLIGHT_RES], 0.0, 100.0) / 100.0;
+                    int rds = pyRound(sdef.blight.rounds * (1.0 + astats.values[StatKey.BLIGHT_DURATION] / 100.0));
+                    expectedDot += pHit * pBl * sdef.blight.amount * rds;
+                }
+                chanceOracle.onFoldedAoeTarget(actor, sdef, target, pHit, pCrit, expectedDmg, appliedChip, expectedStress, expectedDot);
+                return null;
+            }
+        }
+
         int mode = this.searchOutcomeMode;
-        boolean missed = (mode == 3) || (mode == 0 && rng.nextDouble() * 100.0 >= hitChance);
+        boolean missed = (mode == 3) || (mode == 0 && !rollPct(hitChance, ChanceOracle.EventKind.HIT));
         if (missed) {
             if (actor.hasTrinketFlag(UnitState.TF_TASTE_OF_GRANDEUR)) {
                 applyStress(actor, 8, events, "taste_of_grandeur");
@@ -1294,7 +1490,7 @@ public final class ArenaEngine {
                         "hero_id", actor.heroId, "skill_id", sdef.id, "sfx_hint", sdef.sfxHint
                 )));
             }
-            return;
+            return null;
         }
 
         boolean isBleeding = target.hasDotKind(Models.DOT_BLEED);
@@ -1318,7 +1514,7 @@ public final class ArenaEngine {
         double effCritPct = clamp(critChance, 0.0, 100.0);
         boolean expectedDmgMode = (mode == 2 || mode == 4);
         boolean isCrit = (!target.isCorpse) && (sdef.dmgMod > -1.0) && !expectedDmgMode
-                && (rng.nextDouble() * 100.0 < effCritPct);
+                && rollPct(effCritPct, ChanceOracle.EventKind.CRIT);
 
         // Compute HP damage
         int dmg = 0;
@@ -1327,53 +1523,52 @@ public final class ArenaEngine {
             int lo = ("abomination".equals(hdef.id) && actor.isBeast) ? hdef.beastDmgMin : hdef.dmgMin;
             int hi = ("abomination".equals(hdef.id) && actor.isBeast) ? hdef.beastDmgMax : hdef.dmgMax;
 
-            double mult = 1.0 + sdef.dmgMod + astats.values[StatKey.DMG_PCT];
-            if ("sidearm".equals(sdef.id)) {
-                boolean anyActed = false;
-                ArrayList<UnitState> teamUnits = state.teams[actor.team];
-                for (int i = 0, n = teamUnits.size(); i < n; i++) {
-                    UnitState u = teamUnits.get(i);
-                    if (u.alive && !u.isCorpse && u.actedThisRound) {
-                        anyActed = true;
-                        break;
+            double mult = computeAttackDamageMultiplier(actor, sdef, target, astats, isMarked, isBleeding, isBlighted);
+
+            if (chanceOracle != null && !expectedDmgMode) {
+                if (target.aegisBlocks > 0) {
+                    target.aegisBlocks--;
+                    blocked = true;
+                    dmg = 0;
+                    if (events != null) {
+                        events.add(new CombatEvent("BLOCKED", mapOf("target_uid", target.uid, "remaining", target.aegisBlocks)));
+                    }
+                } else if (target.atDeathsDoor && target.hp <= 0 && !target.isCorpse) {
+                    // Exact damage magnitude does not affect Death's Door state (always >= 1)
+                    dmg = 1;
+                } else {
+                    double protFactor = sdef.armorPiercing ? 1.0
+                            : (1.0 - Math.max(0.0, tstats.values[StatKey.PROT] - astats.values[StatKey.ARMOR_PIERCE]));
+                    double scale = mult * protFactor * (1.0 + tstats.values[StatKey.DAMAGE_TAKEN_PCT]);
+                    if (isCrit) {
+                        dmg = Math.max(1, (int) Math.ceil(hi * 1.5 * scale));
+                    } else {
+                        dmg = chanceOracle.damageRoll(lo, hi, scale, target.hp);
                     }
                 }
-                if (!anyActed) mult += 0.30;
-            }
-            if (isMarked) mult += sdef.bonusDmgVsMarked + astats.values[StatKey.DMG_VS_MARKED_PCT];
-            if (isBleeding) mult += sdef.bonusDmgVsBleed + astats.values[StatKey.DMG_VS_BLEED_PCT];
-            if (isBlighted) mult += sdef.bonusDmgVsBlight + astats.values[StatKey.DMG_VS_BLIGHT_PCT];
-            if (target.stunned) {
-                mult += sdef.bonusDmgVsStunned + astats.values[StatKey.DMG_VS_STUNNED_PCT];
-            } else if (target.dazed && "finish_him".equals(sdef.id)) {
-                mult += 0.30;
-            }
-            if (target.guardedByUid != null) mult += sdef.bonusDmgVsGuarded;
-            if (sdef.isFinale) mult += astats.values[StatKey.FINALE_DAMAGE];
-            if ("rake".equals(sdef.id)) mult += astats.values[StatKey.RAKE_DMG_PCT];
-            mult = Math.max(0.10, mult);
-
-            double raw;
-            if (expectedDmgMode) {
-                double pc = effCritPct / 100.0;
-                raw = ((lo + hi) * 0.5 * (1.0 - pc) + hi * 1.5 * pc) * mult;
             } else {
-                raw = isCrit ? (hi * mult * 1.5) : (rng.nextUniform(lo, hi) * mult);
-            }
+                double raw;
+                if (expectedDmgMode) {
+                    double pc = effCritPct / 100.0;
+                    raw = ((lo + hi) * 0.5 * (1.0 - pc) + hi * 1.5 * pc) * mult;
+                } else {
+                    raw = isCrit ? (hi * mult * 1.5) : (rng.nextUniform(lo, hi) * mult);
+                }
 
-            if (target.aegisBlocks > 0) {
-                target.aegisBlocks--;
-                blocked = true;
-                dmg = 0;
-                if (events != null) {
-                    events.add(new CombatEvent("BLOCKED", mapOf("target_uid", target.uid, "remaining", target.aegisBlocks)));
+                if (target.aegisBlocks > 0) {
+                    target.aegisBlocks--;
+                    blocked = true;
+                    dmg = 0;
+                    if (events != null) {
+                        events.add(new CombatEvent("BLOCKED", mapOf("target_uid", target.uid, "remaining", target.aegisBlocks)));
+                    }
+                } else {
+                    if (!sdef.armorPiercing) {
+                        raw *= 1.0 - Math.max(0.0, tstats.values[StatKey.PROT] - astats.values[StatKey.ARMOR_PIERCE]);
+                    }
+                    raw *= 1.0 + tstats.values[StatKey.DAMAGE_TAKEN_PCT];
+                    dmg = Math.max(1, (int) Math.ceil(raw));
                 }
-            } else {
-                if (!sdef.armorPiercing) {
-                    raw *= 1.0 - Math.max(0.0, tstats.values[StatKey.PROT] - astats.values[StatKey.ARMOR_PIERCE]);
-                }
-                raw *= 1.0 + tstats.values[StatKey.DAMAGE_TAKEN_PCT];
-                dmg = Math.max(1, (int) Math.ceil(raw));
             }
         }
 
@@ -1389,7 +1584,7 @@ public final class ArenaEngine {
                     if (events != null) events.add(new CombatEvent("CORPSE_DESTROYED", mapOf("unit_uid", target.uid)));
                     syncRanks(target.team);
                 }
-                return;
+                return null;
             }
 
             if (target.atDeathsDoor && target.hp <= 0) {
@@ -1397,7 +1592,7 @@ public final class ArenaEngine {
                     events.add(makeHitEvent(actor, target, sdef, isMarked, dmg, isCrit, 0));
                 }
                 double killChance = clamp(100.0 - tstats.values[StatKey.DEATHBLOW_RES] + sdef.deathblowBonus + dbChance, 5.0, 100.0);
-                boolean doKill = (mode == 1) || (mode != 2 && rng.nextDouble() * 100.0 < killChance);
+                boolean doKill = (mode == 1) || (mode != 2 && rollPct(killChance, ChanceOracle.EventKind.DEATHBLOW));
                 if (doKill) {
                     killed = true;
                     killHero(target, events, !(isCrit || sdef.noCorpseOnKill), "deathblow");
@@ -1436,28 +1631,53 @@ public final class ArenaEngine {
             }
         }
 
-        if (killed || !target.alive || target.isCorpse) return;
+        if (killed || !target.alive || target.isCorpse) return null;
 
-        // Re-read needed astats/tstats values before any helper overwrites scratchStats
-        double aStressDmgPct = astats.values[StatKey.STRESS_DMG_PCT];
-        double aBleedChance = astats.values[StatKey.BLEED_CHANCE];
-        double aBlightChance = astats.values[StatKey.BLIGHT_CHANCE];
-        double aBlightDuration = astats.values[StatKey.BLIGHT_DURATION];
-        double aDebuffChance = astats.values[StatKey.DEBUFF_CHANCE];
-        double aHorrorDuration = astats.values[StatKey.HORROR_DURATION];
-        double aStunChance = astats.values[StatKey.STUN_CHANCE];
-        double aMoveChance = astats.values[StatKey.MOVE_CHANCE];
+        // Snapshot needed astats/tstats values before Phase 2 Riposte overwrites scratchStats
+        return new AttackHitRecord(
+                actor, sdef, target, isCrit,
+                astats.values[StatKey.STRESS_DMG_PCT],
+                astats.values[StatKey.BLEED_CHANCE],
+                astats.values[StatKey.BLIGHT_CHANCE],
+                astats.values[StatKey.BLIGHT_DURATION],
+                astats.values[StatKey.DEBUFF_CHANCE],
+                astats.values[StatKey.HORROR_DURATION],
+                astats.values[StatKey.STUN_CHANCE],
+                astats.values[StatKey.MOVE_CHANCE],
+                tstats.values[StatKey.DEBUFF_RES],
+                tstats.values[StatKey.STUN_RES],
+                tstats.values[StatKey.BLEED_RES],
+                tstats.values[StatKey.BLIGHT_RES],
+                tstats.values[StatKey.MOVE_RES]
+        );
+    }
 
-        double tDebuffRes = tstats.values[StatKey.DEBUFF_RES];
-        double tStunRes = tstats.values[StatKey.STUN_RES];
-        double tBleedRes = tstats.values[StatKey.BLEED_RES];
-        double tBlightRes = tstats.values[StatKey.BLIGHT_RES];
-        double tMoveRes = tstats.values[StatKey.MOVE_RES];
+    private void resolveAttackEffects(AttackHitRecord rec, List<CombatEvent> events) {
+        UnitState actor = rec.actor;
+        SkillDef sdef = rec.sdef;
+        UnitState target = rec.target;
+        if (!target.alive || target.isCorpse) return;
+
+        boolean isCrit = rec.isCrit;
+        double aStressDmgPct = rec.aStressDmgPct;
+        double aBleedChance = rec.aBleedChance;
+        double aBlightChance = rec.aBlightChance;
+        double aBlightDuration = rec.aBlightDuration;
+        double aDebuffChance = rec.aDebuffChance;
+        double aHorrorDuration = rec.aHorrorDuration;
+        double aStunChance = rec.aStunChance;
+        double aMoveChance = rec.aMoveChance;
+
+        double tDebuffRes = rec.tDebuffRes;
+        double tStunRes = rec.tStunRes;
+        double tBleedRes = rec.tBleedRes;
+        double tBlightRes = rec.tBlightRes;
+        double tMoveRes = rec.tMoveRes;
 
         if (target.hasTrinketFlag(UnitState.TF_GAUNTLET_OF_ABSOLUTION)) {
             healStress(target, 10, events, "gauntlet_of_absolution");
         }
-        if (actor.hasTrinketFlag(UnitState.TF_WELL_BALANCED_STILETTO)) {
+        if (actor.alive && actor.hasTrinketFlag(UnitState.TF_WELL_BALANCED_STILETTO)) {
             if (sdef.isRanged) {
                 actor.buffs.add(new ActiveBuff(StatKey.ACC, StatKey.COND_MELEE, "acc@melee", 15.0, 3, "well_balanced_stiletto", false, true));
                 actor.buffs.add(new ActiveBuff(StatKey.DEATHBLOW_CHANCE, StatKey.COND_MELEE, "deathblow_chance@melee", 20.0, 3, "well_balanced_stiletto", false, true));
@@ -1467,16 +1687,16 @@ public final class ArenaEngine {
             }
         }
         if (!sdef.isRanged) {
-            if (actor.hasTrinketFlag(UnitState.TF_HARLEQUIN_MASQUE)) {
+            if (actor.alive && actor.hasTrinketFlag(UnitState.TF_HARLEQUIN_MASQUE)) {
                 healStress(actor, 10, events, "harlequin_masque");
             }
             if (actor.hasTrinketFlag(UnitState.TF_SACRIFICIAL_KRIS)) {
                 target.markedRounds = Math.max(target.markedRounds, 4);
             }
-            if (actor.hasTrinketFlag(UnitState.TF_GHOUL_CLAW) && rng.nextDouble() * 100.0 < 100.0 - tDebuffRes) {
+            if (actor.hasTrinketFlag(UnitState.TF_GHOUL_CLAW) && rollPct(100.0 - tDebuffRes, ChanceOracle.EventKind.HORROR)) {
                 target.dots.add(new ActiveDot(Models.DOT_HORROR, 6, 2, "ghoul_claw"));
             }
-            if (actor.hasTrinketFlag(UnitState.TF_VETERAN_GAUNTLET) && rng.nextDouble() * 100.0 < 50.0 + aStunChance - tStunRes) {
+            if (actor.hasTrinketFlag(UnitState.TF_VETERAN_GAUNTLET) && rollPct(50.0 + aStunChance - tStunRes, ChanceOracle.EventKind.DAZE)) {
                 target.dazed = true;
             }
         }
@@ -1522,7 +1742,7 @@ public final class ArenaEngine {
         // Bleed (skill + melee trinkets)
         if (sdef.bleed != null) {
             double effCh = sdef.bleed.chance + aBleedChance + critBonus - tBleedRes;
-            if (rng.nextDouble() * 100.0 < effCh) {
+            if (rollPct(effCh, ChanceOracle.EventKind.BLEED)) {
                 target.dots.add(new ActiveDot(Models.DOT_BLEED, sdef.bleed.amount, sdef.bleed.rounds, sdef.id));
                 if (events != null) events.add(new CombatEvent("STATUS_APPLIED", mapOf("unit_uid", target.uid, "status", "bleed", "amount", sdef.bleed.amount, "rounds", sdef.bleed.rounds)));
             } else if (events != null) {
@@ -1533,7 +1753,7 @@ public final class ArenaEngine {
             for (TrinketDef td : actor.trinketDefs) {
                 if (td.onHitBleed != null) {
                     double effCh = td.onHitBleed.chance + aBleedChance + critBonus - tBleedRes;
-                    if (rng.nextDouble() * 100.0 < effCh) {
+                    if (rollPct(effCh, ChanceOracle.EventKind.BLEED)) {
                         target.dots.add(new ActiveDot(Models.DOT_BLEED, td.onHitBleed.amount, td.onHitBleed.rounds, sdef.id));
                         if (events != null) events.add(new CombatEvent("STATUS_APPLIED", mapOf("unit_uid", target.uid, "status", "bleed", "amount", td.onHitBleed.amount, "rounds", td.onHitBleed.rounds)));
                     }
@@ -1544,7 +1764,7 @@ public final class ArenaEngine {
         // Blight (skill + melee trinkets)
         if (sdef.blight != null) {
             double effCh = sdef.blight.chance + aBlightChance + critBonus - tBlightRes;
-            if (rng.nextDouble() * 100.0 < effCh) {
+            if (rollPct(effCh, ChanceOracle.EventKind.BLIGHT)) {
                 int rds = pyRound(sdef.blight.rounds * (1.0 + aBlightDuration / 100.0));
                 target.dots.add(new ActiveDot(Models.DOT_BLIGHT, sdef.blight.amount, rds, sdef.id));
                 if (events != null) events.add(new CombatEvent("STATUS_APPLIED", mapOf("unit_uid", target.uid, "status", "blight", "amount", sdef.blight.amount, "rounds", rds)));
@@ -1556,7 +1776,7 @@ public final class ArenaEngine {
             for (TrinketDef td : actor.trinketDefs) {
                 if (td.onHitBlight != null) {
                     double effCh = td.onHitBlight.chance + aBlightChance + critBonus - tBlightRes;
-                    if (rng.nextDouble() * 100.0 < effCh) {
+                    if (rollPct(effCh, ChanceOracle.EventKind.BLIGHT)) {
                         int rds = pyRound(td.onHitBlight.rounds * (1.0 + aBlightDuration / 100.0));
                         target.dots.add(new ActiveDot(Models.DOT_BLIGHT, td.onHitBlight.amount, rds, sdef.id));
                         if (events != null) events.add(new CombatEvent("STATUS_APPLIED", mapOf("unit_uid", target.uid, "status", "blight", "amount", td.onHitBlight.amount, "rounds", rds)));
@@ -1568,7 +1788,7 @@ public final class ArenaEngine {
         // Horror
         if (sdef.horror != null) {
             double effCh = sdef.horror.chance + aDebuffChance + critBonus - tDebuffRes;
-            if (rng.nextDouble() * 100.0 < effCh) {
+            if (rollPct(effCh, ChanceOracle.EventKind.HORROR)) {
                 int rds = pyRound(sdef.horror.rounds * (1.0 + aHorrorDuration / 100.0));
                 target.dots.add(new ActiveDot(Models.DOT_HORROR, sdef.horror.amount, rds, sdef.id));
                 if (events != null) events.add(new CombatEvent("STATUS_APPLIED", mapOf("unit_uid", target.uid, "status", "horror", "amount", sdef.horror.amount, "rounds", rds)));
@@ -1580,7 +1800,7 @@ public final class ArenaEngine {
         // Stun vs Daze
         if (sdef.stunChance > 0) {
             double effCh = sdef.stunChance + aStunChance + critBonus - tStunRes;
-            if (rng.nextDouble() * 100.0 < effCh) {
+            if (rollPct(effCh, ChanceOracle.EventKind.STUN)) {
                 target.stunned = true;
                 breakGuardBy(target, events);
                 if (events != null) events.add(new CombatEvent("STATUS_APPLIED", mapOf("unit_uid", target.uid, "status", "stun")));
@@ -1591,7 +1811,7 @@ public final class ArenaEngine {
 
         if (sdef.dazeChance > 0 && !target.stunned) {
             double effCh = sdef.dazeChance + aStunChance + critBonus - tStunRes;
-            if (rng.nextDouble() * 100.0 < effCh) {
+            if (rollPct(effCh, ChanceOracle.EventKind.DAZE)) {
                 target.dazed = true;
                 if (events != null) events.add(new CombatEvent("STATUS_APPLIED", mapOf("unit_uid", target.uid, "status", "daze")));
             } else if (events != null) {
@@ -1603,7 +1823,7 @@ public final class ArenaEngine {
         for (TargetDebuff td : sdef.targetDebuffs) {
             if (td.buff.stat.isEmpty() || td.buff.value == 0.0) continue;
             double effCh = td.chance + aDebuffChance + critBonus - tDebuffRes;
-            if (rng.nextDouble() * 100.0 < effCh) {
+            if (rollPct(effCh, ChanceOracle.EventKind.DEBUFF)) {
                 target.buffs.add(new ActiveBuff(td.buff.statId, td.buff.condBit, td.buff.stat, td.buff.value, td.buff.duration, td.buff.source, true));
                 if (events != null) events.add(new CombatEvent("DEBUFF_APPLIED", mapOf("unit_uid", target.uid, "stat", td.buff.stat, "value", td.buff.value)));
             } else if (events != null) {
@@ -1614,7 +1834,7 @@ public final class ArenaEngine {
         // Enemy Movement (Push / Pull / Shuffle)
         if (sdef.push > 0 || sdef.pull > 0 || sdef.shuffleTarget) {
             double effCh = sdef.moveChance + aMoveChance + critBonus - tMoveRes;
-            if (rng.nextDouble() * 100.0 < effCh) {
+            if (rollPct(effCh, ChanceOracle.EventKind.MOVE)) {
                 if (sdef.push > 0) {
                     shiftUnitRank(target, -sdef.push, events, false);
                 } else if (sdef.pull > 0) {
@@ -1622,7 +1842,7 @@ public final class ArenaEngine {
                 } else if (sdef.shuffleTarget) {
                     int slots = countActiveSlots(target.team);
                     if (slots > 1) {
-                        int pick = rng.nextInt(slots - 1) + 1;
+                        int pick = rollInt(slots - 1, ChanceOracle.EventKind.SHUFFLE_SLOT) + 1;
                         int newR = (pick >= target.rank) ? pick + 1 : pick;
                         shiftUnitRank(target, target.rank - newR, events, false);
                     }
@@ -1649,7 +1869,7 @@ public final class ArenaEngine {
         return new CombatEvent("HIT", m);
     }
 
-    private void executeRiposte(UnitState responder, UnitState attacker, List<CombatEvent> events) {
+    private RiposteHitRecord executeRiposteDamage(UnitState responder, UnitState attacker, List<CombatEvent> events) {
         HeroDef hdef = responder.heroDef;
         EffectiveStats rstats = computeEffectiveStats(responder, attacker, "riposte", scratchStatsA);
         EffectiveStats tstats = computeEffectiveStats(attacker, null, "", scratchStatsB);
@@ -1660,36 +1880,48 @@ public final class ArenaEngine {
             )));
         }
         double hitChance = computeHitChance(hdef.riposteAcc + rstats.values[StatKey.ACC], tstats.values[StatKey.DODGE]);
-        if (rng.nextDouble() * 100.0 >= hitChance) {
+        if (!rollPct(hitChance, ChanceOracle.EventKind.HIT)) {
             if (events != null) {
                 events.add(new CombatEvent("MISS", mapOf(
                         "actor_uid", responder.uid, "target_uid", attacker.uid,
                         "hero_id", responder.heroId, "skill_id", "riposte"
                 )));
             }
-            return;
+            return null;
         }
 
-        boolean isCrit = rng.nextDouble() * 100.0 < clamp(hdef.riposteCrit + rstats.values[StatKey.CRIT], 0.0, 100.0);
+        boolean isCrit = rollPct(clamp(hdef.riposteCrit + rstats.values[StatKey.CRIT], 0.0, 100.0), ChanceOracle.EventKind.CRIT);
         double mult = Math.max(0.2, 1.0 + hdef.riposteDmgMod + rstats.values[StatKey.DMG_PCT]);
-        double raw = isCrit ? (hdef.dmgMax * mult * 1.5) : (rng.nextUniform(hdef.dmgMin, hdef.dmgMax) * mult);
 
         if (attacker.aegisBlocks > 0) {
+            if (chanceOracle == null && !isCrit) rng.nextUniform(hdef.dmgMin, hdef.dmgMax);
             attacker.aegisBlocks--;
             if (events != null) events.add(new CombatEvent("BLOCKED", mapOf("target_uid", attacker.uid, "remaining", attacker.aegisBlocks)));
-            return;
+            return null;
         }
 
-        if (responder.hasTrinketFlag(UnitState.TF_SHIELD_SPIKE)
-                && rng.nextDouble() * 100.0 < 100.0 + rstats.values[StatKey.BLEED_CHANCE] - tstats.values[StatKey.BLEED_RES]) {
-            attacker.dots.add(new ActiveDot(Models.DOT_BLEED, 1, 4, "shield_spike"));
+        int dmg;
+        if (chanceOracle != null) {
+            if (attacker.atDeathsDoor && attacker.hp <= 0) {
+                dmg = 1;
+            } else {
+                double scale = mult * (1.0 - tstats.values[StatKey.PROT]);
+                dmg = isCrit
+                        ? Math.max(1, (int) Math.ceil(hdef.dmgMax * 1.5 * scale))
+                        : chanceOracle.damageRoll(hdef.dmgMin, hdef.dmgMax, scale, attacker.hp);
+            }
+        } else {
+            double raw = isCrit ? (hdef.dmgMax * mult * 1.5) : (rng.nextUniform(hdef.dmgMin, hdef.dmgMax) * mult);
+            dmg = Math.max(1, (int) Math.ceil(raw * (1.0 - tstats.values[StatKey.PROT])));
         }
-        int dmg = Math.max(1, (int) Math.ceil(raw * (1.0 - tstats.values[StatKey.PROT])));
+
+        double rBleedChance = rstats.values[StatKey.BLEED_CHANCE];
+        double tBleedRes = tstats.values[StatKey.BLEED_RES];
 
         if (attacker.atDeathsDoor && attacker.hp <= 0) {
             if (events != null) events.add(makeRiposteHitEvent(responder, attacker, dmg, isCrit, 0));
             double killChance = clamp(100.0 - tstats.values[StatKey.DEATHBLOW_RES] + rstats.values[StatKey.DEATHBLOW_CHANCE], 5.0, 100.0);
-            if (rng.nextDouble() * 100.0 < killChance) {
+            if (rollPct(killChance, ChanceOracle.EventKind.DEATHBLOW)) {
                 killHero(attacker, events, !isCrit, "deathblow");
             } else {
                 attacker.deathblowResPenalty += 10;
@@ -1705,6 +1937,23 @@ public final class ArenaEngine {
             if (attacker.hp == 0 && !attacker.atDeathsDoor) {
                 attacker.atDeathsDoor = true;
                 if (events != null) events.add(new CombatEvent("DEATHS_DOOR", mapOf("unit_uid", attacker.uid)));
+            }
+        }
+
+        if (!attacker.alive || attacker.isCorpse) return null;
+        if (!responder.hasTrinketFlag(UnitState.TF_SHIELD_SPIKE)) return null;
+        return new RiposteHitRecord(responder, attacker, rBleedChance, tBleedRes);
+    }
+
+    private void resolveRiposteEffects(RiposteHitRecord rec, List<CombatEvent> events) {
+        if (!rec.attacker.alive || rec.attacker.isCorpse) return;
+        if (rec.responder.hasTrinketFlag(UnitState.TF_SHIELD_SPIKE)
+                && rollPct(100.0 + rec.rBleedChance - rec.tBleedRes, ChanceOracle.EventKind.BLEED)) {
+            rec.attacker.dots.add(new ActiveDot(Models.DOT_BLEED, 1, 4, "shield_spike"));
+            if (events != null) {
+                events.add(new CombatEvent("STATUS_APPLIED", mapOf(
+                        "unit_uid", rec.attacker.uid, "status", "bleed", "amount", 1, "rounds", 4
+                )));
             }
         }
     }
@@ -1808,9 +2057,9 @@ public final class ArenaEngine {
 
         double virtueCh = computeEffectiveStats(unit, null, "", scratchStatsC).values[StatKey.VIRTUE_CHANCE];
         double virtuePct = clamp(BASE_VIRTUE_CHANCE + virtueCh, 0.0, 100.0);
-        boolean isVirtue = rng.nextDouble() * 100.0 < virtuePct;
+        boolean isVirtue = rollPct(virtuePct, ChanceOracle.EventKind.RESOLVE_VIRTUE);
         List<TraitDef> pool = isVirtue ? gd.virtueList : gd.afflictionList;
-        TraitDef tdef = pool.get(rng.nextInt(pool.size()));
+        TraitDef tdef = pool.get(rollInt(pool.size(), ChanceOracle.EventKind.RESOLVE_TRAIT));
         unit.traitId = tdef.id;
         unit.isVirtuous = isVirtue;
         unit.isAfflicted = !isVirtue;

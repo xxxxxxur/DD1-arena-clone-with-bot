@@ -758,6 +758,11 @@ public final class Simulator {
     ) {
         try (Bot b0 = BotRegistry.create(a.type, n0, a.preset, seed, timeBudgetSec, a.botClass);
              Bot b1 = BotRegistry.create(b.type, n1, b.preset, seed + 99991L, timeBudgetSec, b.botClass)) {
+            if (com.circus.Config.USE_STEP_BUDGET && timeBudgetSec != null) {
+                int steps = com.circus.Config.timeBudgetToSteps(timeBudgetSec);
+                b0.setStepBudget(steps);
+                b1.setStepBudget(steps);
+            }
             return runMatch(b0, b1, a.type, b.type, null, null, seed, maxRounds, rec);
         }
     }

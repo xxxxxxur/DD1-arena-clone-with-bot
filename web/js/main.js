@@ -4,8 +4,8 @@
  * calculations execute authoritatively in the pure Java 26 backend engine.
  */
 import { CircusAudio } from "./audio.js?v=5";
-import { ArenaRenderer } from "./renderer.js?v=13";
-import { CircusTownScene } from "./town_scene.js?v=5";
+import { ArenaRenderer } from "./renderer.js?v=33";
+import { CircusTownScene } from "./town_scene.js?v=19";
 
 const appState = {
   lang: "zh",
@@ -73,8 +73,9 @@ function showView(viewId) {
   for (const el of document.querySelectorAll(".view")) el.classList.remove("active");
   $(viewId).classList.add("active");
   $("btn-lobby").classList.toggle("hidden", viewId === "view-town");
-  if (appState.townScene) appState.townScene.setActive(viewId === "view-town");
   if (viewId === "view-combat") fitCombatHud();
+  if (appState.townScene) appState.townScene.setActive(viewId === "view-town");
+  if (appState.renderer) appState.renderer.setActive(viewId === "view-combat");
   if (viewId === "view-town") appState.audio.stopArenaMusic();
 }
 
@@ -113,6 +114,8 @@ async function init() {
 
   appState.townScene = new CircusTownScene($("town-canvas"), (bid) => openBuildingModal(bid));
   appState.townScene.setLanguage(appState.lang);
+  appState.townScene.setVfxSettings(appState.renderer.getVfxSettings());
+  syncVfxControlsUi();
 
   const unlockOnce = () => {
     appState.audio.unlock();
@@ -152,6 +155,36 @@ function updateCloseupButtonLabel() {
   if (badge) badge.textContent = on ? "ON" : "OFF";
 }
 
+function syncVfxControlsUi() {
+  const vfx = appState.renderer?.getVfxSettings();
+  const btn = $("btn-vfx");
+  const pop = $("vfx-popover");
+  if (!vfx || !pop) return;
+  if (btn) btn.textContent = appState.lang === "zh" ? "⚙ 特效" : "⚙ VFX";
+  const title = $("vfx-title");
+  if (title) title.textContent = appState.lang === "zh" ? "画面与特效设置" : "Visual Effects";
+  for (const cb of pop.querySelectorAll("input[data-vfx]")) {
+    const key = cb.dataset.vfx;
+    cb.checked = !!vfx[key];
+    if (key === "bloom" || key === "ca" || key === "grain") {
+      cb.disabled = !vfx.postProcess;
+      cb.closest(".vfx-row")?.classList.toggle("disabled", !vfx.postProcess);
+    }
+  }
+  for (const rng of pop.querySelectorAll("input[data-vfx-range]")) {
+    const key = rng.dataset.vfxRange;
+    const val = vfx[key] ?? 1.0;
+    rng.value = String(val);
+    rng.disabled = !vfx.combatParticles;
+    rng.closest(".vfx-slider-row")?.classList.toggle("disabled", !vfx.combatParticles);
+    const lbl = pop.querySelector(`[data-vfx-val="${key}"]`);
+    if (lbl) lbl.textContent = `${Math.round(val * 100)}%`;
+  }
+  for (const span of pop.querySelectorAll("span[data-zh]")) {
+    span.textContent = appState.lang === "zh" ? span.dataset.zh : span.dataset.en;
+  }
+}
+
 const CLASSIC_TOURNAMENT_TEAMS = [
   "direct_kill",
   "stun_kill",
@@ -164,14 +197,36 @@ function getTournamentBotOptions() {
   const fromServer = appState.bootstrap?.bot_classes;
   if (Array.isArray(fromServer) && fromServer.length) return fromServer;
   return [
-    { id: "unit_neural_search", label: "UnitNeuralSearchBot (单位级神经搜索)" },
-    { id: "neural_search", label: "NeuralSearchBot (轻量神经搜索)" },
-    { id: "search", label: "CircusSearchBot (时间展开搜索)" },
-    { id: "fortress", label: "FortressBot (铁壁防守搜索)" },
-    { id: "tactical", label: "TacticalBot (战术启发)" },
-    { id: "stress", label: "StressSpecialistBot (压力专精)" },
-    { id: "random", label: "RandomBot (随机)" },
+    { id: "adaptive_stochastic", label: "[S 顶级] AdaptiveStochasticBot · 3层全覆盖+17层长程随机博弈", category: "随机博弈搜索", tier: "S" },
+    { id: "deepsets_neural", label: "[A 强力] DeepSetsBot · 通用深度集合神经搜索 (3x步数)", category: "神经网络搜索 (每节点计3步)", tier: "A" },
+    { id: "unit_neural_search", label: "[A- 较强] UnitNeuralSearchBot · 单位级神经搜索 (3x步数)", category: "神经网络搜索 (每节点计3步)", tier: "A-" },
+    { id: "neural_search", label: "[B+ 进阶] NeuralSearchBot · 轻量残差神经搜索 (3x步数)", category: "神经网络搜索 (每节点计3步)", tier: "B+" },
+    { id: "search", label: "[A 基准强] CircusSearchBot · 经典 Alpha-Beta 步数搜索", category: "传统树搜索 (每节点计1步)", tier: "A" },
+    { id: "fortress", label: "[B+ 防守] FortressBot · 铁壁防反长程搜索", category: "传统树搜索 (每节点计1步)", tier: "B+" },
+    { id: "tactical", label: "[C 轻量] TacticalBot · 单步战术启发 (无深搜)", category: "轻量规则 / 基准", tier: "C" },
+    { id: "stress", label: "[C 专精] StressSpecialistBot · 压力队启发规则", category: "轻量规则 / 基准", tier: "C" },
+    { id: "random", label: "[D 娱乐] RandomBot · 纯随机合法行动", category: "轻量规则 / 基准", tier: "D" },
   ];
+}
+
+function appendGroupedBotOptions(sel, botOpts) {
+  const groups = new Map();
+  for (const b of botOpts) {
+    const cat = b.category || "其他算法";
+    if (!groups.has(cat)) groups.set(cat, []);
+    groups.get(cat).push(b);
+  }
+  for (const [cat, items] of groups.entries()) {
+    const og = document.createElement("optgroup");
+    og.label = `── ${cat} ──`;
+    for (const b of items) {
+      const opt = document.createElement("option");
+      opt.value = b.id;
+      opt.textContent = b.label || b.id;
+      og.appendChild(opt);
+    }
+    sel.appendChild(og);
+  }
 }
 
 function getSelectedTournamentTeams() {
@@ -248,12 +303,7 @@ function populateTournamentTeamPicker(preserveChecked = false) {
     defOpt.value = "";
     defOpt.textContent = appState.lang === "zh" ? "恢复队伍默认 Bot" : "Team Default Bot";
     bulkSel.appendChild(defOpt);
-    for (const b of botOpts) {
-      const opt = document.createElement("option");
-      opt.value = b.id;
-      opt.textContent = b.label || b.id;
-      bulkSel.appendChild(opt);
-    }
+    appendGroupedBotOptions(bulkSel, botOpts);
     if (prevBulk) bulkSel.value = prevBulk;
   }
 
@@ -291,12 +341,7 @@ function populateTournamentTeamPicker(preserveChecked = false) {
     defOpt.value = "";
     defOpt.textContent = appState.lang === "zh" ? `队伍默认 (${shortDefault})` : `Default (${shortDefault})`;
     sel.appendChild(defOpt);
-    for (const b of botOpts) {
-      const opt = document.createElement("option");
-      opt.value = b.id;
-      opt.textContent = b.label || b.id;
-      sel.appendChild(opt);
-    }
+    appendGroupedBotOptions(sel, botOpts);
     if (prevBots.has(t.id)) sel.value = prevBots.get(t.id);
 
     row.appendChild(cb);
@@ -344,12 +389,7 @@ function populateSingleMatchBotClassSelects(preserveValue = true) {
     defOpt.value = "";
     defOpt.textContent = appState.lang === "zh" ? `默认 (${shortDefault})` : `Default (${shortDefault})`;
     sel.appendChild(defOpt);
-    for (const b of botOpts) {
-      const opt = document.createElement("option");
-      opt.value = b.id;
-      opt.textContent = b.label || b.id;
-      sel.appendChild(opt);
-    }
+    appendGroupedBotOptions(sel, botOpts);
     if (prev && [...sel.options].some((o) => o.value === prev)) {
       sel.value = prev;
     }
@@ -363,42 +403,25 @@ function populateTeamBotSelects() {
     const sel = $(selId);
     if (!sel) continue;
     const prev = sel.value;
-    const existing = new Set(Array.from(sel.options).map((o) => o.value));
+    sel.innerHTML = "";
     for (const t of teams) {
-      if (!existing.has(t.id)) {
-        const opt = document.createElement("option");
-        opt.value = t.id;
-        const shortCls = (t.bot_class || "").split(".").pop();
-        opt.textContent = `${t.name} [${shortCls}]`;
-        sel.appendChild(opt);
-      }
+      const opt = document.createElement("option");
+      opt.value = t.id;
+      opt.textContent = appState.lang === "zh" ? (t.name_zh || t.name || t.id) : (t.name_en || t.name || t.id);
+      sel.appendChild(opt);
     }
-    if (prev) sel.value = prev;
+    if (prev && [...sel.options].some((o) => o.value === prev)) {
+      sel.value = prev;
+    } else if (selId === "bvb-bot1" && teams.length > 1) {
+      sel.value = teams[1].id;
+    } else if (teams.length > 0) {
+      sel.value = teams[0].id;
+    }
   }
 }
 
 function populatePresetSelects() {
-  const presets = appState.bootstrap.presets || [];
-  for (const selId of ["vsbot-preset", "bvb-preset0", "bvb-preset1"]) {
-    const sel = $(selId);
-    if (!sel) continue;
-    sel.innerHTML = "";
-    if (selId === "vsbot-preset") {
-      const opt = document.createElement("option");
-      opt.value = "";
-      opt.textContent = appState.lang === "zh" ? "随机马戏团阵容" : "Random Circus Comp";
-      sel.appendChild(opt);
-    }
-    for (const p of presets) {
-      const opt = document.createElement("option");
-      opt.value = p.id;
-      opt.textContent = appState.lang === "zh" ? p.name_zh : p.name_en;
-      sel.appendChild(opt);
-    }
-  }
-  if (presets.length > 0 && $("vsbot-preset")) $("vsbot-preset").value = presets[0].id;
-  if (presets.length > 0 && $("bvb-preset0")) $("bvb-preset0").value = presets[0].id;
-  if (presets.length > 1 && $("bvb-preset1")) $("bvb-preset1").value = presets[1].id;
+  // Preset dropdowns merged into team lineup selects; keep no-op for backward compatibility.
 }
 
 const META_BOT_PRESET_MAP = {
@@ -410,23 +433,16 @@ const META_BOT_PRESET_MAP = {
 };
 
 function bindEvents() {
-  for (const [botSelId, presetSelId, clsSelId] of [
-    ["vsbot-ai", "vsbot-preset", "vsbot-bot-class"],
-    ["bvb-bot0", "bvb-preset0", "bvb-class0"],
-    ["bvb-bot1", "bvb-preset1", "bvb-class1"],
+  for (const [botSelId, clsSelId] of [
+    ["vsbot-ai", "vsbot-bot-class"],
+    ["bvb-bot0", "bvb-class0"],
+    ["bvb-bot1", "bvb-class1"],
   ]) {
     const bSel = $(botSelId);
-    const pSel = $(presetSelId);
     const cSel = $(clsSelId);
-    if (bSel && pSel) {
+    if (bSel && cSel) {
       bSel.addEventListener("change", () => {
-        const mapped = [...pSel.options].some((o) => o.value === bSel.value)
-          ? bSel.value
-          : META_BOT_PRESET_MAP[bSel.value];
-        if (mapped && [...pSel.options].some((o) => o.value === mapped)) {
-          pSel.value = mapped;
-        }
-        if (cSel && cSel.options.length > 0 && cSel.options[0].value === "") {
+        if (cSel.options.length > 0 && cSel.options[0].value === "") {
           const shortDefault = defaultBotClassLabelForTeam(bSel.value);
           cSel.options[0].textContent =
             appState.lang === "zh" ? `默认 (${shortDefault})` : `Default (${shortDefault})`;
@@ -448,11 +464,47 @@ function bindEvents() {
     }
   });
 
+  // Configurable Visual Effects popover
+  const btnVfx = $("btn-vfx");
+  const vfxPopover = $("vfx-popover");
+  if (btnVfx && vfxPopover) {
+    btnVfx.addEventListener("click", (e) => {
+      e.stopPropagation();
+      vfxPopover.classList.toggle("hidden");
+      btnVfx.classList.toggle("active", !vfxPopover.classList.contains("hidden"));
+      appState.audio.playUiClick();
+    });
+    vfxPopover.addEventListener("click", (e) => e.stopPropagation());
+    document.addEventListener("click", () => {
+      if (!vfxPopover.classList.contains("hidden")) {
+        vfxPopover.classList.add("hidden");
+        btnVfx.classList.remove("active");
+      }
+    });
+    for (const cb of vfxPopover.querySelectorAll("input[data-vfx]")) {
+      cb.addEventListener("change", () => {
+        const key = cb.dataset.vfx;
+        appState.renderer.setVfxSetting(key, cb.checked);
+        if (appState.townScene) appState.townScene.setVfxSettings(appState.renderer.getVfxSettings());
+        syncVfxControlsUi();
+        appState.audio.playUiClick();
+      });
+    }
+    for (const rng of vfxPopover.querySelectorAll("input[data-vfx-range]")) {
+      rng.addEventListener("input", () => {
+        const key = rng.dataset.vfxRange;
+        appState.renderer.setVfxSetting(key, parseFloat(rng.value));
+        syncVfxControlsUi();
+      });
+    }
+  }
+
   $("btn-lang").addEventListener("click", () => {
     appState.lang = appState.lang === "zh" ? "en" : "zh";
     appState.renderer.setLanguage(appState.lang);
     appState.townScene.setLanguage(appState.lang);
     updateCloseupButtonLabel();
+    syncVfxControlsUi();
     populatePresetSelects();
     populateSingleMatchBotClassSelects(true);
     populateTournamentTeamPicker(true);
@@ -488,11 +540,11 @@ function bindEvents() {
     });
   }
 
-  const parseOptionalBudgetInput = (id) => {
+  const parseOptionalStepInput = (id) => {
     const raw = $(id)?.value?.trim();
     if (!raw) return null;
-    const v = parseFloat(raw);
-    return Number.isFinite(v) && v > 0 ? Math.max(0.005, Math.min(10, v)) : null;
+    const v = parseInt(raw, 10);
+    return Number.isFinite(v) && v > 0 ? Math.max(400, Math.min(200000, v)) : null;
   };
 
   // Modal actions: Play vs Bot
@@ -507,11 +559,15 @@ function bindEvents() {
         arena_tier: $("arena-tier-select").value,
         bot1_type: $("vsbot-ai").value,
         bot1_class: $("vsbot-bot-class")?.value || null,
-        bot1_budget: parseOptionalBudgetInput("vsbot-budget"),
-        bot1_preset: $("vsbot-preset").value || null,
+        bot1_steps: parseOptionalStepInput("vsbot-budget"),
+        bot1_preset: null,
       }),
     });
     const data = await res.json();
+    if (!res.ok || !data.room_id) {
+      showToast(data.error || "创建房间失败");
+      return;
+    }
     connectRoom(data.room_id, "0");
   });
 
@@ -528,6 +584,10 @@ function bindEvents() {
       }),
     });
     const data = await res.json();
+    if (!res.ok || !data.room_id) {
+      showToast(data.error || "创建房间失败");
+      return;
+    }
     connectRoom(data.room_id, "0");
   });
 
@@ -553,10 +613,10 @@ function bindEvents() {
         bot1_type: $("bvb-bot1").value,
         bot0_class: $("bvb-class0")?.value || null,
         bot1_class: $("bvb-class1")?.value || null,
-        bot0_budget: parseOptionalBudgetInput("bvb-budget0"),
-        bot1_budget: parseOptionalBudgetInput("bvb-budget1"),
-        bot0_preset: $("bvb-preset0").value || null,
-        bot1_preset: $("bvb-preset1").value || null,
+        bot0_steps: parseOptionalStepInput("bvb-budget0"),
+        bot1_steps: parseOptionalStepInput("bvb-budget1"),
+        bot0_preset: null,
+        bot1_preset: null,
       }),
     });
     const data = await res.json();
@@ -639,10 +699,10 @@ function bindEvents() {
       const maxRounds = Number.isFinite(mrRaw) ? Math.max(1, Math.min(200, mrRaw)) : 40;
       const rpRaw = parseInt($("lab-replays")?.value, 10);
       const replays = Number.isFinite(rpRaw) ? Math.max(0, Math.min(100, rpRaw)) : 2;
-      const budgetStr = ($("lab-budget")?.value ?? "").trim();
-      const budgetRaw = budgetStr === "" ? null : parseFloat(budgetStr);
-      const timeBudget = (budgetRaw !== null && Number.isFinite(budgetRaw) && budgetRaw > 0)
-        ? Math.min(10, Math.max(0.005, budgetRaw))
+      const stepStr = ($("lab-budget")?.value ?? "").trim();
+      const stepRaw = stepStr === "" ? null : parseInt(stepStr, 10);
+      const stepBudget = (stepRaw !== null && Number.isFinite(stepRaw) && stepRaw > 0)
+        ? Math.min(200000, Math.max(400, stepRaw))
         : null;
       const autoOpen = Boolean($("lab-open-report")?.checked);
 
@@ -654,7 +714,7 @@ function bindEvents() {
         max_rounds: maxRounds,
         replays,
       };
-      if (timeBudget !== null) payload.time_budget = timeBudget;
+      if (stepBudget !== null) payload.step_budget = stepBudget;
 
       const startRes = await fetch("/api/tournament/start", {
         method: "POST",
@@ -855,8 +915,12 @@ function bindEvents() {
         renderEnemyPanel();
       }
     }
+    if (!iconHb) {
+      renderArmedSkillTargetPreview(unit, e.clientX, e.clientY);
+    }
   });
   canvas.addEventListener("mouseleave", () => {
+    appState.renderer.hoveredUid = null;
     appState.renderer.hoveredIcon = null;
     renderStageIconTooltip(null, 0, 0);
   });
@@ -879,6 +943,7 @@ function bindEvents() {
         const sdef = actorUnit ? skillDef(actorUnit.hero_id, matchingAct.skill_id) : null;
         appState.armedSkillId = null;
         appState.renderer.armedSkill = null;
+        renderStageIconTooltip(null, 0, 0);
         appState.audio.playSkillTrigger();
         if (sdef) appState.renderer.previewSkillCast(matchingAct.actor_uid, sdef, matchingAct.target_uids);
         sendAction(matchingAct);
@@ -975,13 +1040,16 @@ function updateSearchConsole(stats) {
     ? `${stats.skill_id}${Array.isArray(stats.target_uids) && stats.target_uids.length ? " → " + stats.target_uids.join(",") : ""}`
     : (stats.action_kind || "—");
   const npsText = typeof stats.nps === "number" ? stats.nps.toLocaleString() : "—";
+  const budgetRow = (stats.step_budget && stats.step_budget > 0)
+    ? `<div class="bsc-row"><span class="bsc-label">步数预算 / 耗时</span><span class="bsc-val">${stats.step_budget.toLocaleString()} 步${stats.step_cost > 1 ? ` (神经${stats.step_cost}x)` : ""} · ${stats.elapsed_ms ?? 0} ms</span></div>`
+    : `<div class="bsc-row"><span class="bsc-label">耗时 / 预算</span><span class="bsc-val">${stats.elapsed_ms ?? 0} ms / ${stats.budget_ms ?? 0} ms</span></div>`;
   body.innerHTML = `
     <div class="bsc-row"><span class="bsc-label">行动方</span><span class="bsc-val gold">${teamTag ? `[${teamTag}] ` : ""}${stats.bot_name || "Bot"} (${stats.bot_class || ""})</span></div>
     <div class="bsc-row"><span class="bsc-label">回合 / 步</span><span class="bsc-val">R${stats.round ?? "?"} · T${stats.turn ?? "?"}</span></div>
     <div class="bsc-row"><span class="bsc-label">搜索深度</span><span class="bsc-val good">${stats.depth ?? 0}</span></div>
-    <div class="bsc-row"><span class="bsc-label">展开节点</span><span class="bsc-val">${(stats.nodes ?? 0).toLocaleString()} (${npsText}/s)</span></div>
+    <div class="bsc-row"><span class="bsc-label">展开步数</span><span class="bsc-val">${(stats.nodes ?? 0).toLocaleString()} (${npsText}/s)</span></div>
     <div class="bsc-row"><span class="bsc-label">置换表命中</span><span class="bsc-val">${(stats.tt_hits ?? 0).toLocaleString()}</span></div>
-    <div class="bsc-row"><span class="bsc-label">耗时 / 预算</span><span class="bsc-val">${stats.elapsed_ms ?? 0} ms / ${stats.budget_ms ?? 0} ms</span></div>
+    ${budgetRow}
     <div class="bsc-row"><span class="bsc-label">最优估值</span><span class="bsc-val good">${stats.best_score ?? 0}</span></div>
     <div class="bsc-row"><span class="bsc-label">决策动作</span><span class="bsc-val gold">${actText}</span></div>
   `;
@@ -1334,6 +1402,165 @@ function setHudTooltip(html) {
   }
 }
 
+function computeSkillTargetPreview(actor, sdef, rawTarget, obs) {
+  if (!actor || !sdef || !rawTarget) return null;
+  let target = rawTarget;
+  let guardedBy = null;
+  if (rawTarget.guarded_by_uid && !sdef.ignores_guard) {
+    const guardian = (obs.enemy_units || []).find((u) => u.uid === rawTarget.guarded_by_uid && u.alive && !u.is_corpse);
+    if (guardian) {
+      guardedBy = guardian;
+      target = guardian;
+    }
+  }
+
+  const as = actor.stats || {};
+  const ts = target.stats || {};
+  const dots = target.dots || [];
+  const isBleeding = dots.some((d) => d.kind === "bleed");
+  const isBlighted = dots.some((d) => d.kind === "blight");
+  const isMarked = (target.marked_rounds || 0) > 0;
+
+  // 1. Hit Chance (exact match to ArenaEngine.computeHitChance)
+  let hitPct;
+  if (target.is_corpse || (sdef.acc || 0) >= 200) {
+    hitPct = 100;
+  } else {
+    const diff = (sdef.acc || 0) + (as.acc || 0) - (ts.dodge || 0);
+    hitPct = diff < 5 ? 5 : diff >= 95 ? 100 : Math.round(diff + 5);
+  }
+
+  // 2. Damage Range (exact match to ArenaEngine.computeAttackDamageMultiplier + PROT/DMG_TAKEN)
+  const dealsDmg = (sdef.dmg_mod ?? 0) > -1.0;
+  let dmgMin = 0, dmgMax = 0, critDmg = 0;
+  const blockedByAegis = (target.aegis_blocks || 0) > 0;
+  if (dealsDmg && !blockedByAegis) {
+    let mult = 1.0 + (sdef.dmg_mod || 0) + (as.dmg_pct || 0);
+    if (isMarked) mult += (sdef.bonus_dmg_vs_marked || 0) + (as.dmg_vs_marked_pct || 0);
+    if (isBleeding) mult += (sdef.bonus_dmg_vs_bleed || 0) + (as.dmg_vs_bleed_pct || 0);
+    if (isBlighted) mult += (sdef.bonus_dmg_vs_blight || 0) + (as.dmg_vs_blight_pct || 0);
+    if (target.stunned) mult += (sdef.bonus_dmg_vs_stunned || 0) + (as.dmg_vs_stunned_pct || 0);
+    if (target.guarded_by_uid) mult += (sdef.bonus_dmg_vs_guarded || 0);
+    if (sdef.is_finale) mult += (actor.finale_bonus_pct || 0);
+    mult = Math.max(0.1, mult);
+
+    const protFactor = sdef.armor_piercing
+      ? 1.0
+      : (1.0 - Math.max(0, (ts.prot || 0) - (as.armor_pierce || 0)));
+    const scale = mult * protFactor * (1.0 + (ts.damage_taken_pct || 0));
+    dmgMin = Math.max(1, Math.ceil((actor.dmg_min || 1) * scale));
+    dmgMax = Math.max(1, Math.ceil((actor.dmg_max || 1) * scale));
+    critDmg = Math.max(1, Math.ceil((actor.dmg_max || 1) * 1.5 * scale));
+  }
+
+  // 3. Crit Chance
+  let critPct = 0;
+  if (dealsDmg && !target.is_corpse) {
+    let c = (as.crit || 0) + (sdef.crit_mod || 0) + (ts.crits_received || 0);
+    if (sdef.is_finale) c += (as.finale_crit || 0);
+    if (isMarked) c += (sdef.bonus_crit_vs_marked || 0);
+    if (isBleeding) c += (sdef.bonus_crit_vs_bleed || 0);
+    if (isBlighted) c += (sdef.bonus_crit_vs_blight || 0);
+    critPct = Math.round(Math.max(0, Math.min(100, c)));
+  }
+
+  // 4. Deathblow Probability
+  let dbChance = null;
+  let dbReady = false;
+  if (dealsDmg && !target.is_corpse) {
+    let dbBonus = (sdef.deathblow_bonus || 0) + (as.deathblow_chance || 0);
+    if (isMarked && (sdef.id === "aimed_shot" || sdef.id === "sniper_shot")) dbBonus += 30;
+    if (target.is_afflicted && sdef.id === "bloodlet") dbBonus += 40;
+    const rawKill = Math.round(Math.max(5, Math.min(100, 100 - (ts.deathblow_res || 0) + dbBonus)));
+    dbReady = !!(target.at_deaths_door && target.hp <= 0 && !blockedByAegis);
+    dbChance = rawKill;
+  }
+
+  return {
+    target,
+    guardedBy,
+    hitPct,
+    dealsDmg,
+    blockedByAegis,
+    dmgMin,
+    dmgMax,
+    critDmg,
+    critPct,
+    dbChance,
+    dbReady,
+    canKnockToDd: dealsDmg && !blockedByAegis && !target.is_corpse && target.hp > 0 && dmgMax >= target.hp,
+  };
+}
+
+function renderArmedSkillTargetPreview(hoveredUnit, clientX, clientY) {
+  const el = $("stage-tooltip");
+  if (!el) return;
+  const obs = appState.obs;
+  if (!obs || !appState.armedSkillId || !appState.selectedActorUid || !hoveredUnit || !obs.is_my_turn || appState.busyAnimating) {
+    el.classList.add("hidden");
+    return;
+  }
+  const actor = (obs.my_units || []).find((u) => u.uid === appState.selectedActorUid);
+  const sdef = actor ? skillDef(actor.hero_id, appState.armedSkillId) : null;
+  if (!actor || !sdef || sdef.target_team !== "enemy") {
+    el.classList.add("hidden");
+    return;
+  }
+  const isValidTarget = (obs.legal_actions || []).some(
+    (a) => a.kind === "SKILL" && a.actor_uid === actor.uid && a.skill_id === sdef.id && a.target_uids.includes(hoveredUnit.uid)
+  );
+  if (!isValidTarget) {
+    el.classList.add("hidden");
+    return;
+  }
+
+  const p = computeSkillTargetPreview(actor, sdef, hoveredUnit, obs);
+  if (!p) {
+    el.classList.add("hidden");
+    return;
+  }
+
+  const zh = appState.lang === "zh";
+  const hitColor = p.hitPct >= 85 ? "#7ef59a" : p.hitPct >= 65 ? "#f5cf6e" : "#ff6b6b";
+  const dmgText = !p.dealsDmg
+    ? (zh ? "无直接伤害" : "No Direct DMG")
+    : p.blockedByAegis
+      ? (zh ? "0 (格挡吸收)" : "0 (BLOCKED)")
+      : `${p.dmgMin} - ${p.dmgMax}` + (p.critPct > 0 ? ` <span style="color:#ffd264">(${zh ? "暴击" : "CRIT"} ${p.critDmg})</span>` : "");
+
+  const dbRow = p.dbChance === null
+    ? ""
+    : p.dbReady
+      ? `<div class="stp-row stp-db"><span>☠ ${zh ? "致死概率" : "DEATHBLOW"}</span><b>${p.dbChance}%</b></div>`
+      : `<div class="stp-row stp-db-dim"><span>☠ ${zh ? "致死概率" : "DEATHBLOW"}</span><b>${p.dbChance}% <small>(${p.canKnockToDd ? (zh ? "可打入死门" : "Can trigger DD") : (zh ? "需先打入死门" : "Requires DD")})</small></b></div>`;
+
+  const guardNote = p.guardedBy
+    ? `<div class="stp-guard">🛡 ${zh ? `由 ${heroName(p.guardedBy.hero_id)} 守护代承` : `Guarded by ${heroName(p.guardedBy.hero_id)}`}</div>`
+    : "";
+
+  const html = `
+    <div class="stp-title">${skillName(sdef)} ▸ <span style="color:#ff9488">${heroName(p.target.hero_id)}</span></div>
+    ${guardNote}
+    <div class="stp-row"><span>🎯 ${zh ? "命中率" : "HIT"}</span><b style="color:${hitColor}">${p.hitPct}%</b></div>
+    <div class="stp-row"><span>⚔ ${zh ? "伤害范围" : "DMG"}</span><b style="color:#ff7e70">${dmgText}</b></div>
+    <div class="stp-row"><span>✦ ${zh ? "暴击率" : "CRIT"}</span><b style="color:#ffd264">${p.critPct}%</b></div>
+    ${dbRow}
+  `;
+
+  el.innerHTML = html;
+  el.classList.remove("hidden");
+  const wrapRect = $("stage-wrap").getBoundingClientRect();
+  let left = clientX - wrapRect.left + 20;
+  let top = clientY - wrapRect.top - 12;
+  const maxL = Math.max(8, wrapRect.width - el.offsetWidth - 12);
+  const maxT = Math.max(8, wrapRect.height - el.offsetHeight - 12);
+  if (left > maxL) left = Math.max(8, clientX - wrapRect.left - el.offsetWidth - 20);
+  if (top > maxT) top = maxT;
+  if (top < 8) top = 8;
+  el.style.left = `${left}px`;
+  el.style.top = `${top}px`;
+}
+
 function getDefaultHeroTooltipHtml(u, obs, canAct) {
   if (!u || !obs) return "";
   if (appState.armedSkillId) {
@@ -1547,6 +1774,7 @@ function renderHeroPanel() {
       if (sdef.target_team === "self" && skillActions.length === 1) {
         appState.armedSkillId = null;
         appState.renderer.armedSkill = null;
+        renderStageIconTooltip(null, 0, 0);
         appState.audio.playSkillTrigger();
         appState.renderer.previewSkillCast(u.uid, sdef, skillActions[0].target_uids);
         sendAction(skillActions[0]);
@@ -1555,6 +1783,7 @@ function renderHeroPanel() {
       if (appState.armedSkillId === sid && skillActions.length === 1) {
         appState.armedSkillId = null;
         appState.renderer.armedSkill = null;
+        renderStageIconTooltip(null, 0, 0);
         appState.audio.playSkillTrigger();
         appState.renderer.previewSkillCast(u.uid, sdef, skillActions[0].target_uids);
         sendAction(skillActions[0]);

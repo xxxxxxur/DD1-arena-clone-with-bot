@@ -253,9 +253,9 @@ public final class ArenaServer {
 
         if ("/api/rooms".equals(path) && "POST".equals(req.method)) {
             Map<String, Object> body = req.bodyJson();
-            Double sharedBudget = parseOptionalBudget(body.get("budget"));
-            Double bot0Budget = parseOptionalBudget(body.get("bot0_budget"));
-            Double bot1Budget = parseOptionalBudget(body.get("bot1_budget"));
+            Double sharedBudget = parseOptionalBudgetOrSteps(body.get("steps"), body.get("budget"));
+            Double bot0Budget = parseOptionalBudgetOrSteps(body.get("bot0_steps"), body.get("bot0_budget"));
+            Double bot1Budget = parseOptionalBudgetOrSteps(body.get("bot1_steps"), body.get("bot1_budget"));
             Room room = RoomManager.INSTANCE.createRoom(
                     Json.str(body, "mode", "vs_bot"),
                     Json.str(body, "arena_tier", "darkest"),
@@ -675,6 +675,10 @@ public final class ArenaServer {
     }
 
     private static Double parseOptionalBudget(Map<String, Object> m) {
+        if (m.containsKey("step_budget") && m.get("step_budget") != null) {
+            Double fromSteps = parseOptionalStepsAsSec(m.get("step_budget"));
+            if (fromSteps != null) return fromSteps;
+        }
         Object v = m.containsKey("time_budget") ? m.get("time_budget") : m.get("budget");
         if (v == null) return null;
         double d;
@@ -813,6 +817,31 @@ public final class ArenaServer {
 
     private static String emptyToNull(String s) {
         return (s == null || s.isEmpty()) ? null : s;
+    }
+
+    private static Double parseOptionalBudgetOrSteps(Object stepsRaw, Object secRaw) {
+        Double fromSteps = parseOptionalStepsAsSec(stepsRaw);
+        if (fromSteps != null) return fromSteps;
+        return parseOptionalBudget(secRaw);
+    }
+
+    private static Double parseOptionalStepsAsSec(Object raw) {
+        if (raw == null) return null;
+        double steps;
+        if (raw instanceof Number n) {
+            steps = n.doubleValue();
+        } else {
+            String s = String.valueOf(raw).trim();
+            if (s.isEmpty()) return null;
+            try {
+                steps = Double.parseDouble(s);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        if (!Double.isFinite(steps) || steps <= 0.0) return null;
+        double clamped = Math.max(400.0, Math.min(200_000.0, steps));
+        return clamped / (double) Config.STEPS_PER_SECOND;
     }
 
     private static Double parseOptionalBudget(Object raw) {

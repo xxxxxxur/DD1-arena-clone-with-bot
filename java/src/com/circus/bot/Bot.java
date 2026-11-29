@@ -47,4 +47,10 @@ public interface Bot extends AutoCloseable {
 
     /** Optional search telemetry for single-match live console (null if not a search bot). */
     default java.util.Map<String, Object> getLastSearchStats() { return null; }
+
+    /** Set a deterministic step/node budget per decision (0 = use wall-clock time budget). */
+    default void setStepBudget(int stepBudget) {}
+
+    /** Step cost charged per evaluated search node (1 for heuristic bots, >1 for neural bots). */
+    default int stepCostPerNode() { return 1; }
 }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Darkest Dungeon: The Butcher's Circus — 屠夫马戏团</title>
-  <link rel="stylesheet" href="/static/css/circus.css?v=7" />
+  <link rel="stylesheet" href="/static/css/circus.css?v=10" />
 </head>
 <body>
   <div id="app">
@@ -17,6 +17,28 @@
       </div>
       <div class="top-controls">
         <button id="btn-closeup" class="btn-iron active" title="Toggle Combat Close-Up Spotlight Camera">🎬 特写镜头: 开</button>
+        <div class="vfx-menu-wrap">
+          <button id="btn-vfx" class="btn-iron" title="Visual Effects Settings">⚙ 特效</button>
+          <div id="vfx-popover" class="vfx-popover hidden">
+            <div class="vfx-popover-title" id="vfx-title">画面与特效设置</div>
+            <label class="vfx-row"><input type="checkbox" data-vfx="postProcess" checked /><span data-zh="后处理总开关" data-en="Post-Processing">后处理总开关</span></label>
+            <label class="vfx-row vfx-sub"><input type="checkbox" data-vfx="bloom" checked /><span data-zh="二次高斯辉光 (Bloom)" data-en="Gaussian Bloom">二次高斯辉光 (Bloom)</span></label>
+            <label class="vfx-row vfx-sub"><input type="checkbox" data-vfx="ca" checked /><span data-zh="边缘色差 (CA)" data-en="Chromatic Aberration">边缘色差 (CA)</span></label>
+            <label class="vfx-row vfx-sub"><input type="checkbox" data-vfx="grain" checked /><span data-zh="胶片噪点 (Grain)" data-en="Film Grain">胶片噪点 (Grain)</span></label>
+            <div class="vfx-sep"></div>
+            <label class="vfx-row"><input type="checkbox" data-vfx="groundShadows" checked /><span data-zh="角色地面阴影" data-en="Cast Ground Shadows">角色地面阴影</span></label>
+            <label class="vfx-row"><input type="checkbox" data-vfx="ambientParticles" checked /><span data-zh="尘埃 / 地面烟尘 / 光线" data-en="Dust / Ground Mist / Light">尘埃 / 地面烟尘 / 光线</span></label>
+            <label class="vfx-row"><input type="checkbox" data-vfx="combatParticles" checked /><span data-zh="血迹 / 溅射 / DoT粒子" data-en="Bloodstains / Splatter / DoT">血迹 / 溅射 / DoT粒子</span></label>
+            <label class="vfx-slider-row">
+              <div class="vfx-slider-head"><span data-zh="血迹覆盖" data-en="Blood Coverage">血迹覆盖</span><span class="vfx-val" data-vfx-val="bloodCoverage">100%</span></div>
+              <input type="range" data-vfx-range="bloodCoverage" min="0" max="1.5" step="0.05" value="1" />
+            </label>
+            <label class="vfx-slider-row">
+              <div class="vfx-slider-head"><span data-zh="血粒子数量" data-en="Blood Particles">血粒子数量</span><span class="vfx-val" data-vfx-val="bloodParticleScale">100%</span></div>
+              <input type="range" data-vfx-range="bloodParticleScale" min="0" max="2.5" step="0.1" value="1" />
+            </label>
+          </div>
+        </div>
         <select id="arena-tier-select" title="Arena Tier">
           <option value="darkest">Darkest / 极暗角斗场</option>
           <option value="champion">Champion / 冠军角斗场</option>
@@ -69,33 +91,21 @@
             <img src="/api/game_asset/campaign/town/buildings/banner_customization/banner_customization.icon.png" alt="" />
             <div>
               <h2>血腥擂台 · THE RING</h2>
-              <p>选择对手 AI 与阵容，进入配队界面组建你的 4 人马戏团战队</p>
+              <p>选择对手阵容与 Bot 算法，进入配队界面组建你的 4 人马戏团战队</p>
             </div>
           </div>
           <div class="dialog-body">
             <div class="form-row">
-              <label>对手 AI (≤0.5s 时间展开概率搜索)</label>
-              <select id="vsbot-ai">
-                <option value="direct_kill">直伤斩杀 AI (时间展开搜索)</option>
-                <option value="stun_kill">强晕斩杀 AI (时间展开搜索)</option>
-                <option value="iron_wall">铁桶 AI (时间展开搜索)</option>
-                <option value="iron_hound">铁血猎犬 AI (时间展开搜索)</option>
-                <option value="shuffle_kill">乱位斩杀 AI (时间展开搜索)</option>
-                <option value="lookahead">综合前瞻 AI (时间展开搜索)</option>
-                <option value="stress">压力专精 AI (时间展开搜索)</option>
-              </select>
+              <label>对手阵容</label>
+              <select id="vsbot-ai"></select>
             </div>
             <div class="form-row">
-              <label>对手 Bot 算法</label>
+              <label>对手算法</label>
               <select id="vsbot-bot-class"></select>
             </div>
             <div class="form-row">
-              <label>单步预算(s)</label>
-              <input id="vsbot-budget" type="number" min="0.005" max="10" step="0.05" placeholder="默认 (0.25s，留空使用默认)" />
-            </div>
-            <div class="form-row">
-              <label>对手阵容</label>
-              <select id="vsbot-preset"></select>
+              <label>步数预算</label>
+              <input id="vsbot-budget" type="number" min="400" max="200000" step="500" placeholder="默认 (5000步，神经3x)" />
             </div>
             <button id="btn-start-vsbot" class="btn-crimson large full">⚔ 进入配队界面</button>
           </div>
@@ -170,9 +180,9 @@
                 <label for="lab-replays">保存录像 <span>--replays</span></label>
                 <input id="lab-replays" type="number" min="0" max="100" value="2" />
               </div>
-              <div class="lab-param-field" title="命令行参数: --budget (留空使用各队/Bot默认预算)">
-                <label for="lab-budget">单步预算(s) <span>--budget</span></label>
-                <input id="lab-budget" type="number" min="0.005" max="10" step="0.01" placeholder="默认 (留空)" />
+              <div class="lab-param-field" title="命令行参数: --steps (留空使用默认5000步，神经类Bot每节点计3步)">
+                <label for="lab-budget">步数预算 <span>--steps</span></label>
+                <input id="lab-budget" type="number" min="400" max="200000" step="500" placeholder="默认 (5000步)" />
               </div>
             </div>
             <div class="form-row lab-actions-row">
@@ -215,43 +225,27 @@
             <img src="/api/game_asset/campaign/town/buildings/prize_booth/prize_booth.icon.png" alt="" />
             <div>
               <h2>奖品亭 · 实时 Bot vs Bot 实况观战</h2>
-              <p>选择两支 AI 与阵容在完整 Spine 动画、特写镜头与音效的角斗场中厮杀</p>
+              <p>选择双方阵容与算法，在完整 Spine 动画、特写镜头与音效的角斗场中厮杀</p>
             </div>
           </div>
           <div class="dialog-body">
             <div class="form-row">
-              <label>P1 策略/阵容</label>
-              <select id="bvb-bot0">
-                <option value="direct_kill">直伤斩杀 AI (≤0.5s 搜索)</option>
-                <option value="stun_kill">强晕斩杀 AI (≤0.5s 搜索)</option>
-                <option value="iron_wall">铁桶 AI (≤0.5s 搜索)</option>
-                <option value="iron_hound">铁血猎犬 AI (≤0.5s 搜索)</option>
-                <option value="shuffle_kill">乱位斩杀 AI (≤0.5s 搜索)</option>
-                <option value="lookahead">综合搜索 AI (≤0.5s)</option>
-              </select>
-              <select id="bvb-preset0"></select>
+              <label>P1 阵容</label>
+              <select id="bvb-bot0"></select>
             </div>
             <div class="form-row">
-              <label>P1 Bot 算法</label>
+              <label>P1 算法</label>
               <select id="bvb-class0"></select>
-              <input id="bvb-budget0" type="number" min="0.005" max="10" step="0.05" placeholder="预算(s) 默认0.25" style="max-width: 145px;" />
+              <input id="bvb-budget0" type="number" min="400" max="200000" step="500" placeholder="步数 默认5000" style="max-width: 145px;" />
             </div>
             <div class="form-row">
-              <label>P2 策略/阵容</label>
-              <select id="bvb-bot1">
-                <option value="stun_kill">强晕斩杀 AI (≤0.5s 搜索)</option>
-                <option value="direct_kill">直伤斩杀 AI (≤0.5s 搜索)</option>
-                <option value="iron_wall">铁桶 AI (≤0.5s 搜索)</option>
-                <option value="iron_hound">铁血猎犬 AI (≤0.5s 搜索)</option>
-                <option value="shuffle_kill">乱位斩杀 AI (≤0.5s 搜索)</option>
-                <option value="lookahead">综合搜索 AI (≤0.5s)</option>
-              </select>
-              <select id="bvb-preset1"></select>
+              <label>P2 阵容</label>
+              <select id="bvb-bot1"></select>
             </div>
             <div class="form-row">
-              <label>P2 Bot 算法</label>
+              <label>P2 算法</label>
               <select id="bvb-class1"></select>
-              <input id="bvb-budget1" type="number" min="0.005" max="10" step="0.05" placeholder="预算(s) 默认0.25" style="max-width: 145px;" />
+              <input id="bvb-budget1" type="number" min="400" max="200000" step="500" placeholder="步数 默认5000" style="max-width: 145px;" />
             </div>
             <button id="btn-start-bvb" class="btn-crimson large full">🤖 进入角斗场观战</button>
           </div>
@@ -469,6 +463,6 @@
     </main>
   </div>
 
-  <script type="module" src="/static/js/main.js?v=15"></script>
+  <script type="module" src="/static/js/main.js?v=34"></script>
 </body>
 </html>

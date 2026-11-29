@@ -71,6 +71,24 @@ public final class Config {
     public static final String DEFAULT_HOST = envOrDefault("ARENA_HOST", "127.0.0.1");
     public static final int DEFAULT_PORT = Integer.parseInt(envOrDefault("ARENA_PORT", "8765"));
 
+    /**
+     * Global deterministic step-budget search configuration.
+     * Enabled by default so search bots and tournaments do not depend on wall-clock jitter.
+     * Override via -Dcircus.budget.mode=time to revert to wall-clock budgets.
+     */
+    public static final boolean USE_STEP_BUDGET =
+            !"time".equalsIgnoreCase(System.getProperty("circus.budget.mode", "steps"));
+    /** Conversion ratio when mapping legacy time budgets (seconds) to deterministic step budgets. */
+    public static final int STEPS_PER_SECOND =
+            Math.max(1000, Integer.getInteger("circus.steps.perSecond", 20_000));
+    /** Weighted step cost per evaluated node for neural-network bots (e.g. DeepSetsBot). */
+    public static final int NEURAL_STEP_COST =
+            Math.max(1, Integer.getInteger("circus.neural.stepCost", 3));
+
+    public static int timeBudgetToSteps(double timeBudgetSec) {
+        return Math.max(400, (int) Math.round(timeBudgetSec * STEPS_PER_SECOND));
+    }
+
     private static final Pattern VDF_PATH_PATTERN = Pattern.compile("\"path\"\\s+\"([^\"]+)\"", Pattern.CASE_INSENSITIVE);
     private static volatile boolean resolvedFromEnv = false;
 

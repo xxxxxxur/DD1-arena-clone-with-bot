@@ -29,6 +29,8 @@ public final class DeepSetsBot extends CircusSearchBot {
 
     @Override public boolean requiresUnitObservations() { return false; }
 
+    @Override public int stepCostPerNode() { return com.circus.Config.NEURAL_STEP_COST; }
+
     DeepSetsBot(BotContext ctx, Path model) {
         super(ctx);
         try (var in = new DataInputStream(new BufferedInputStream(Files.newInputStream(model)))) {
