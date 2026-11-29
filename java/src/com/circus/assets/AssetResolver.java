@@ -177,6 +177,21 @@ public final class AssetResolver {
         }).orElse(null);
     }
 
+    public Path resolveHeroGuildHeader(String heroId) {
+        if (heroId == null || heroId.isBlank()) return null;
+        String clean = heroId.trim().toLowerCase(Locale.ROOT);
+        return pathCache.computeIfAbsent("guild_header|" + clean, k -> {
+            // Check base game heroes/ first (as requested), then DLC hero roots & arena dir
+            Path base = heroBaseDir(clean).resolve(clean + "_guild_header.png");
+            if (Files.isRegularFile(base)) return Optional.of(base);
+            for (Path hdir : heroSearchDirs(clean)) {
+                Path p = hdir.resolve(clean + "_guild_header.png");
+                if (Files.isRegularFile(p)) return Optional.of(p);
+            }
+            return Optional.empty();
+        }).orElse(null);
+    }
+
     public Path resolveSkillIcon(String heroId, String iconName) {
         return pathCache.computeIfAbsent("skill|" + heroId + "|" + iconName, k -> {
             String fname = heroId + ".ability." + iconName + ".png";

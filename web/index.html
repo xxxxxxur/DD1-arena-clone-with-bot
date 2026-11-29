@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Darkest Dungeon: The Butcher's Circus — 屠夫马戏团</title>
-  <link rel="stylesheet" href="/static/css/circus.css?v=10" />
+  <link rel="stylesheet" href="/static/css/circus.css?v=15" />
 </head>
 <body>
   <div id="app">
@@ -71,6 +71,10 @@
         <button class="dock-btn featured" data-building="fight" title="血腥擂台 · 单人对战 Bot">
           <img src="/api/game_asset/campaign/town/buildings/banner_customization/banner_customization.town_button.png" alt="" />
           <span>血腥擂台 (对战Bot)</span>
+        </button>
+        <button class="dock-btn championship-featured" data-building="championship" title="冠军赛 · 三局两胜 BP 擂台">
+          <img src="/api/game_asset/leagues/darkest_2.png" alt="" />
+          <span>🏆 冠军赛 (BO3 BP)</span>
         </button>
         <button class="dock-btn" data-building="rankings" title="排行榜 · 无头 Bot 锦标赛 & 录像">
           <img src="/api/game_asset/campaign/town/buildings/rankings/rankings.town_button.png" alt="" />
@@ -146,6 +150,10 @@
             </div>
           </div>
           <div class="dialog-body">
+            <div class="lab-mode-tabs">
+              <button type="button" id="btn-lab-mode-std" class="lab-mode-tab active">⚔ 标准锦标赛 (固定阵容)</button>
+              <button type="button" id="btn-lab-mode-champ" class="lab-mode-tab">🏆 冠军赛锦标赛 (BO3 BP · 0.6s)</button>
+            </div>
             <div class="lab-team-picker">
               <div class="lab-team-header">
                 <span>⚔ 参赛队伍与 Bot 配置 <span id="lab-team-summary" class="lab-team-summary"></span></span>
@@ -251,26 +259,234 @@
           </div>
         </div>
       </div>
+
+      <!-- Modal: CHAMPIONSHIP ARENA (BO3 Ban/Pick Tournament Hub) -->
+      <div id="modal-championship" class="building-modal hidden">
+        <div class="building-dialog dialog-championship">
+          <button class="dialog-close" data-close-modal="modal-championship">✕</button>
+          <div class="dialog-header champ-modal-header">
+            <img src="/api/game_asset/leagues/darkest_2.png" alt="" />
+            <div>
+              <h2>🏆 屠夫马戏团冠军赛 · CHAMPIONSHIP BO3</h2>
+              <p>三局两胜擂台 BP 赛制 · P1 选1 → B1 全局禁1 → P2 选1 → P3 选2 · 第2/3局独立禁用己方前局 P1/P2</p>
+            </div>
+          </div>
+          <div class="dialog-body">
+            <div class="champ-rules-strip">
+              <span><b>BO3 赛制：</b>三局两胜</span>
+              <span><b>BP 流程：</b>同时 P1(1) → B1(禁1,不可禁已选) → P2(1) → P3(2)</span>
+              <span><b>全局自锁：</b>G2/G3 独立禁用己方前局 P1/P2</span>
+              <span><b>Bot 限制：</b>统一 0.6s 预算，超时随机角色跳过（玩家不受影响）</span>
+            </div>
+
+            <div class="champ-mode-tabs">
+              <button type="button" class="champ-tab active" data-champ-tab="vs_bot">⚔ 单人挑战 Bot</button>
+              <button type="button" class="champ-tab" data-champ-tab="pvp">🎭 双人本地 PvP</button>
+              <button type="button" class="champ-tab" data-champ-tab="bot_vs_bot">🤖 Bot 实况观战</button>
+              <button type="button" class="champ-tab" data-champ-tab="tournament">📊 冠军赛锦标赛</button>
+            </div>
+
+            <!-- Panel 1: vs Bot -->
+            <div id="champ-panel-vs_bot" class="champ-panel">
+              <div class="form-row">
+                <label>冠军赛对手</label>
+                <select id="champ-vsbot-bot"></select>
+              </div>
+              <div id="champ-vsbot-desc" class="champ-bot-desc"></div>
+              <button id="btn-start-champ-vsbot" class="btn-crimson large full">🏆 进入冠军赛 BP 擂台</button>
+            </div>
+
+            <!-- Panel 2: PvP -->
+            <div id="champ-panel-pvp" class="champ-panel hidden">
+              <p class="champ-hint">创建双人 BO3 冠军赛房间，双方在独立窗口同时盲选/盲禁，揭示后同步进入配装与角斗场！</p>
+              <button id="btn-create-champ-pvp" class="btn-gold large full">🎭 创建双人冠军赛房间</button>
+              <div class="divider"><span>或输入房间号加入</span></div>
+              <div class="join-row">
+                <input id="champ-join-room-input" type="text" placeholder="CIRCUS-1234" />
+                <button id="btn-join-champ-pvp" class="btn-crimson">加入冠军赛</button>
+              </div>
+            </div>
+
+            <!-- Panel 3: Bot vs Bot -->
+            <div id="champ-panel-bot_vs_bot" class="champ-panel hidden">
+              <div class="form-row">
+                <label>蓝方 P1 Bot</label>
+                <select id="champ-bvb-bot0"></select>
+              </div>
+              <div class="form-row">
+                <label>红方 P2 Bot</label>
+                <select id="champ-bvb-bot1"></select>
+              </div>
+              <button id="btn-start-champ-bvb" class="btn-crimson large full">🎬 开启 BO3 BP 实况观战</button>
+            </div>
+
+            <!-- Panel 4: Headless Championship Tournament -->
+            <div id="champ-panel-tournament" class="champ-panel hidden">
+              <p class="champ-hint">在无头多核锦标赛引擎中让 6 位冠军赛 Bot（3 档算法 × 2 种 BP 策略，统一 0.6s 超时）自动执行 BO3 循环赛并生成 ELO 报告！</p>
+              <button id="btn-open-champ-tournament" class="btn-gold large full">🔥 前往冠军赛无头锦标赛</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </main>
 
-    <!-- ==================== VIEW 2: AUTHENTIC PARTY SETUP (配队界面) ==================== -->
+    <!-- Compact BO3 Championship Series Scoreboard Bar (shown during SETUP & COMBAT) -->
+    <div id="champ-series-bar" class="champ-series-bar hidden"></div>
+
+    <!-- ==================== VIEW 1.5: CHAMPIONSHIP BO3 BP ARENA (上半舞台 + 下半BP控制) ==================== -->
+    <main id="view-draft" class="view">
+      <!-- UPPER 50%: Theatrical Rim-Lit Spine Stage (loading_screen.arena_0.png + Curtains + Spotlights) -->
+      <section class="draft-stage-half">
+        <canvas id="draft-stage-canvas" class="draft-stage-canvas"></canvas>
+
+        <!-- Overlaid Weathered Gothic Broadcast Header -->
+        <header class="draft-topbar">
+          <div class="draft-team-banner p0">
+            <div class="draft-team-meta">
+              <div id="draft-p0-name" class="draft-team-name">Player 1</div>
+              <div id="draft-p0-status" class="draft-team-sub">准备中</div>
+            </div>
+            <div id="draft-p0-pips" class="bo3-pips"></div>
+          </div>
+
+          <div class="draft-center-crest">
+            <img src="/api/game_asset/leagues/darkest_2.png" class="draft-crest-img" alt="" />
+            <div class="draft-crest-text">
+              <div id="draft-game-title" class="draft-game-title">CHAMPIONSHIP · GAME 1 / BO3</div>
+              <div id="draft-timeline" class="draft-timeline"></div>
+            </div>
+            <div id="draft-pvp-bar" class="draft-pvp-bar hidden">
+              <span id="draft-room-code" class="code-pill"></span>
+              <button id="btn-draft-open-p2" class="btn-mini btn-gold-mini">🪟 打开 P2 窗口</button>
+              <button id="btn-draft-copy-p2" class="btn-mini">📋 复制链接</button>
+            </div>
+          </div>
+
+          <div class="draft-team-banner p1">
+            <div id="draft-p1-pips" class="bo3-pips"></div>
+            <div class="draft-team-meta right">
+              <div id="draft-p1-name" class="draft-team-name">Player 2</div>
+              <div id="draft-p1-status" class="draft-team-sub">准备中</div>
+            </div>
+          </div>
+        </header>
+      </section>
+
+      <!-- Authentic Iron Transition Bar separating Stage & BP Deck -->
+      <div class="panel-transition-strip draft-divider"></div>
+
+      <!-- LOWER 50%: Gritty Darkest Dungeon BP Control Deck -->
+      <section class="draft-deck-half">
+        <div class="draft-stage">
+          <!-- Left Side: Team 0 Compact Picks, B1 Ban, Self-Locks -->
+          <aside class="draft-side p0">
+            <div class="draft-side-head">
+              <span>⚔ 蓝方 · BLUE</span>
+              <span id="draft-p0-tag" class="draft-you-badge hidden">YOU</span>
+            </div>
+            <div id="draft-p0-slots" class="draft-slots"></div>
+            <div class="draft-ban-section">
+              <div class="draft-mini-label">🚫 B1 全局禁用</div>
+              <div id="draft-p0-ban" class="draft-ban-slot"></div>
+            </div>
+            <div id="draft-p0-locks-wrap" class="draft-locks-section hidden">
+              <div class="draft-mini-label">🔒 历史 P1/P2 独立禁用</div>
+              <div id="draft-p0-locks" class="draft-locks-list"></div>
+            </div>
+          </aside>
+
+          <!-- Center: Step Banner + 18-Hero Pool (9x2) + Command Bar -->
+          <section class="draft-center">
+            <div id="draft-step-banner" class="draft-step-banner">
+              <div id="draft-step-badge" class="draft-step-badge">P1</div>
+              <div class="draft-step-info">
+                <div id="draft-step-title" class="draft-step-title">同时选 1 名 · 确立阵容核心</div>
+                <div id="draft-step-sub" class="draft-step-sub">选择英雄后点击锁定，双方锁定后同时揭示</div>
+              </div>
+              <div id="draft-global-bans" class="draft-global-bans"></div>
+            </div>
+
+            <div id="draft-pool-grid" class="draft-pool-grid"></div>
+
+            <div class="draft-command-bar">
+              <div id="draft-hover-info" class="draft-hover-info">将鼠标移至英雄立绘查看属性，点击选择</div>
+              <div class="draft-action-group">
+                <div id="draft-staged-preview" class="draft-staged-preview"></div>
+                <button id="btn-draft-lock" class="btn-crimson large" disabled>⚔ 锁定选择</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Right Side: Team 1 Compact Picks, B1 Ban, Self-Locks -->
+          <aside class="draft-side p1">
+            <div class="draft-side-head">
+              <span id="draft-p1-tag" class="draft-you-badge hidden">YOU</span>
+              <span>CRIMSON · 红方 ⚔</span>
+            </div>
+            <div id="draft-p1-slots" class="draft-slots"></div>
+            <div class="draft-ban-section">
+              <div class="draft-mini-label">🚫 B1 全局禁用</div>
+              <div id="draft-p1-ban" class="draft-ban-slot"></div>
+            </div>
+            <div id="draft-p1-locks-wrap" class="draft-locks-section hidden">
+              <div class="draft-mini-label">🔒 历史 P1/P2 独立禁用</div>
+              <div id="draft-p1-locks" class="draft-locks-list"></div>
+            </div>
+          </aside>
+        </div>
+
+        <!-- Bottom BO3 Series History Ribbon -->
+        <footer id="draft-history-bar" class="draft-history-bar hidden"></footer>
+      </section>
+    </main>
+
+    <!-- ==================== VIEW 2: AUTHENTIC PARTY SETUP (原游戏备战席 + 侧边海报) ==================== -->
     <main id="view-setup" class="view">
-      <!-- Top Horizontal 18-Hero Roster Strip (matching party_setup.layout.darkest) -->
+      <!-- Top Horizontal 18-Hero Roster Strip (hidden/locked in Championship mode) -->
       <div class="setup-top-roster">
         <div id="hero-roster-strip" class="hero-roster-strip"></div>
       </div>
 
-      <!-- Middle Main Area: 4-Hero Formation + Quick Skill/Trinket Panel + Right Connection Box -->
+      <!-- Middle Main Area: Authentic party_setup Bench + Side Guild Header Poster + Skill/Trinket Panel + Right Sidebar -->
       <div class="setup-main-grid">
-        <!-- Left/Center: 4-Hero Formation Cards (Rank 4 -> Rank 1) -->
+        <!-- Left/Center: Single Big Authentic Spine Bench (with Depth & Feathered Guild Poster) + Character Sheet -->
         <section class="setup-formation-area">
-          <div id="party-slots" class="party-slots"></div>
+          <div class="party-bench-wrap">
+            <canvas id="party-bench-canvas" class="party-bench-canvas"></canvas>
+            <div id="party-slots" class="party-slots hidden"></div>
+          </div>
+          <div class="panel-transition-strip bench-divider"></div>
 
-          <!-- Inline Character Inspector styled with real arena_characterpanel_bg.png -->
-          <div class="char-sheet-wrap">
-            <div class="char-sheet-col skills-col">
+          <!-- Compact Lower Loadout Deck: 1-Row Skills + Detail Bar + Spacious 2-Row Trinkets -->
+          <div class="setup-loadout-deck">
+            <div class="setup-skills-section">
               <div class="sheet-title-row">
-                <span id="sheet-hero-title" class="sheet-hero-title">—</span>
+                <span>⚔ 战斗技能 (点击图标查看详情 / 双击快捷装卸)</span>
+                <span id="skill-equipped-count" class="skill-count-pill">4 / 4</span>
+              </div>
+              <div id="skill-picker" class="skill-icon-strip"></div>
+              <div id="skill-detail-box" class="skill-detail-box"></div>
+            </div>
+
+            <div class="setup-trinkets-section">
+              <div class="sheet-title-row">
+                <span>💎 马戏团饰品 (装备 2 件)</span>
+                <div id="equipped-trinkets" class="equipped-trinkets inline"></div>
+                <input id="trinket-search" type="text" placeholder="搜索饰品 / Search..." />
+              </div>
+              <div id="trinket-picker" class="trinket-picker two-row-grid"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Sidebar: Full Character Panel + Championship Enemy Draft Preview + Connection + Lock In -->
+        <aside class="setup-right-col">
+          <!-- Full Hero Stats & Resistances Panel -->
+          <div id="setup-hero-full-panel" class="setup-hero-full-panel">
+            <div class="shfp-head">
+              <img id="shfp-portrait" class="shfp-portrait" src="" alt="" />
+              <div class="shfp-meta">
+                <div id="sheet-hero-title" class="sheet-hero-title">—</div>
                 <div class="skin-row">
                   <span>皮肤:</span>
                   <button class="skin-btn" data-variant="A">A</button>
@@ -279,23 +495,17 @@
                   <button class="skin-btn" data-variant="D">D</button>
                 </div>
               </div>
-              <div id="sheet-hero-stats" class="sheet-hero-stats"></div>
-              <div id="skill-picker" class="skill-picker"></div>
             </div>
-
-            <div class="char-sheet-col trinkets-col">
-              <div class="sheet-title-row">
-                <span>马戏团饰品 (装备 2 件)</span>
-                <input id="trinket-search" type="text" placeholder="搜索饰品 / Search..." />
-              </div>
-              <div id="equipped-trinkets" class="equipped-trinkets"></div>
-              <div id="trinket-picker" class="trinket-picker"></div>
-            </div>
+            <div id="sheet-hero-stats" class="shfp-stats-grid"></div>
+            <div id="sheet-hero-res" class="shfp-res-grid"></div>
           </div>
-        </section>
 
-        <!-- Right Sidebar: Connection Card (connection_background.png) + PvP Invite + Lock In -->
-        <aside class="setup-right-col">
+          <!-- Championship Opponent Drafted Lineup (no trinkets/skills revealed) -->
+          <div id="setup-enemy-draft-box" class="setup-enemy-draft-box hidden">
+            <div class="sed-head">👁 敌方本局阵容 (不含技能/饰品)</div>
+            <div id="setup-enemy-draft-list" class="sed-list"></div>
+          </div>
+
           <div class="connection-card">
             <div class="conn-title" id="conn-mode-title">OPPONENT / 对手连接</div>
             <div class="conn-status" id="invite-seat-status">等待准备...</div>
@@ -455,6 +665,7 @@
           <p id="results-subtitle"></p>
           <div id="results-stats" class="results-stats"></div>
           <div class="modal-actions">
+            <button id="btn-next-game" class="btn-gold large hidden">⚔ 进入下一局 BP</button>
             <button id="btn-rematch" class="btn-crimson large">再来一局 / Rematch</button>
             <button id="btn-results-lobby" class="btn-gold large">返回马戏团 / Circus Hub</button>
           </div>
@@ -463,6 +674,6 @@
     </main>
   </div>
 
-  <script type="module" src="/static/js/main.js?v=34"></script>
+  <script type="module" src="/static/js/main.js?v=40"></script>
 </body>
 </html>

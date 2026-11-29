@@ -1048,8 +1048,7 @@ export class ArenaRenderer {
   _loadUnitAnim(vis, animName, loop = true, track = animName) {
     const u = vis.unit;
     if (u.hero_id === "abomination") {
-      const beast = animName === "attack_transform" ? !u.is_beast : u.is_beast;
-      track += beast ? "_beast" : "_human";
+      track += u.is_beast ? "_beast" : "_human";
     }
     const reqKey = `${u.hero_id}:${u.variant}:${animName}:${track}`;
     if (loop && vis.loadingAnim === reqKey) return;

@@ -92,7 +92,13 @@ if [[ -d "$ROOT/bot" ]]; then
     done < <(find "$ROOT/bot" -type f -name "*.java" -print0)
 fi
 
-echo "Compiling ${#SRC_FILES[@]} Java source files (java/src + bot/) with $JAVAC_VERSION_STR..."
+if [[ -d "$ROOT/championship_bot" ]]; then
+    while IFS= read -r -d '' f; do
+        SRC_FILES+=("$f")
+    done < <(find "$ROOT/championship_bot" -type f -name "*.java" -print0)
+fi
+
+echo "Compiling ${#SRC_FILES[@]} Java source files (java/src + bot/ + championship_bot/) with $JAVAC_VERSION_STR..."
 "$JAVAC_BIN" "${RELEASE_FLAGS[@]}" -encoding UTF-8 -d "$OUT_DIR" "${SRC_FILES[@]}"
 
 TEST_FILES=()

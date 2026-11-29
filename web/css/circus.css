@@ -654,16 +654,20 @@ select, input[type="text"], input[type="number"] {
 .setup-main-grid {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: grid;
-  grid-template-columns: 1fr 340px;
+  grid-template-columns: minmax(0, 1fr) 340px;
   gap: 12px;
+  overflow: hidden;
 }
 
 .setup-formation-area {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
   min-height: 0;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .party-slots {
@@ -812,8 +816,10 @@ select, input[type="text"], input[type="number"] {
 .setup-right-col {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
 }
 
 .connection-card {
@@ -1613,3 +1619,1340 @@ select, input[type="text"], input[type="number"] {
 .bsc-val { color: #f0e4d2; font-weight: 600; text-align: right; }
 .bsc-val.good { color: #7ed8ff; }
 .bsc-val.gold { color: #ffd480; }
+
+
+/* ============================================================================
+   CHAMPIONSHIP MODE (BO3 SIMULTANEOUS BAN/PICK ARENA) — BROADCAST GOTHIC UI
+   ============================================================================ */
+
+.dock-btn.championship-featured {
+  border-color: #d6aa4f;
+  background: linear-gradient(180deg, rgba(84, 52, 18, 0.92), rgba(32, 18, 12, 0.96));
+  box-shadow: 0 0 18px rgba(214, 170, 79, 0.42), inset 0 0 12px rgba(255, 210, 110, 0.16);
+}
+.dock-btn.championship-featured:hover {
+  border-color: #ffe08a;
+  box-shadow: 0 0 26px rgba(235, 185, 78, 0.65);
+}
+.dock-btn.championship-featured img {
+  filter: drop-shadow(0 0 6px rgba(240, 190, 80, 0.65));
+}
+
+.dialog-championship {
+  max-width: 720px;
+  width: 94vw;
+  border-color: #c89b3c;
+  box-shadow: 0 16px 60px rgba(0, 0, 0, 0.9), 0 0 28px rgba(200, 155, 60, 0.25);
+}
+.champ-modal-header {
+  background: linear-gradient(90deg, rgba(110, 22, 22, 0.55), rgba(30, 22, 16, 0.85));
+}
+.champ-rules-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  background: rgba(16, 12, 10, 0.88);
+  border: 1px solid rgba(200, 155, 60, 0.35);
+  border-radius: 4px;
+  font-size: 12px;
+  color: #d8c8b0;
+}
+.champ-rules-strip b {
+  color: #e8be66;
+}
+
+.champ-mode-tabs,
+.lab-mode-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.champ-tab,
+.lab-mode-tab {
+  flex: 1;
+  padding: 9px 10px;
+  background: rgba(24, 19, 16, 0.92);
+  border: 1px solid #4c3b2c;
+  color: #bcae98;
+  font-weight: 700;
+  font-size: 13px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.champ-tab:hover,
+.lab-mode-tab:hover {
+  border-color: #c89b3c;
+  color: #f3e4c8;
+}
+.champ-tab.active,
+.lab-mode-tab.active {
+  background: linear-gradient(180deg, #5d1919, #310d0d);
+  border-color: #e0b455;
+  color: #ffe8b0;
+  box-shadow: 0 0 12px rgba(196, 52, 52, 0.4);
+}
+.champ-bot-desc {
+  font-size: 12px;
+  color: #c9b597;
+  margin: -4px 0 12px 2px;
+  min-height: 18px;
+}
+.champ-hint {
+  font-size: 13px;
+  color: #cfc0a8;
+  margin: 0 0 12px;
+  line-height: 1.5;
+}
+.champ-tier-pill {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 800;
+  margin-right: 4px;
+}
+.champ-tier-pill.tier-s { background: #b8841f; color: #120d06; }
+.champ-tier-pill.tier-a { background: #8f2424; color: #ffe7c2; }
+.champ-tier-pill.tier-bp { background: #2c4a6b; color: #d8ecff; }
+
+/* Compact BO3 Scoreboard Bar (during SETUP & COMBAT) */
+.champ-series-bar {
+  position: fixed;
+  top: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  max-width: 94vw;
+  overflow: hidden;
+  gap: 10px;
+  padding: 4px 14px;
+  background: linear-gradient(180deg, rgba(24, 16, 13, 0.94), rgba(11, 8, 7, 0.96));
+  border: 1px solid #c9a04a;
+  border-top: none;
+  border-radius: 0 0 8px 8px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.85), 0 0 14px rgba(201, 160, 74, 0.25);
+  font-size: 12px;
+  color: #e6d6bc;
+  pointer-events: none;
+}
+.csb-crest {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+  color: #f0c563;
+}
+.csb-crest img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+.csb-team.p0 { color: #7db4ff; font-weight: 700; }
+.csb-team.p1 { color: #ff7a7a; font-weight: 700; }
+.csb-score {
+  padding: 2px 10px;
+  background: rgba(200, 155, 60, 0.16);
+  border: 1px solid rgba(200, 155, 60, 0.45);
+  border-radius: 4px;
+  font-size: 14px;
+  color: #ffe399;
+}
+.csb-game { color: #d8c3a2; font-weight: 700; }
+.csb-bans { color: #e87777; font-size: 12px; }
+.csb-budget {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 3px;
+  background: rgba(180, 42, 42, 0.35);
+  border: 1px solid rgba(220, 80, 80, 0.5);
+  color: #ffc5c5;
+}
+
+/* ==================== VIEW-DRAFT: BROADCAST BO3 BP STAGE ==================== */
+#view-draft {
+  position: relative;
+  display: none;
+  flex-direction: column;
+  height: calc(100vh - 44px);
+  overflow: hidden;
+  color: #eadcc4;
+  background: #0b0908;
+}
+#view-draft.active {
+  display: flex;
+}
+.draft-backdrop {
+  position: absolute;
+  inset: 0;
+  background-image: url("/api/game_asset/loading_screen/loading_screen.arena_0.png");
+  background-size: cover;
+  background-position: center;
+  filter: brightness(0.32) saturate(1.15) contrast(1.08);
+  z-index: 0;
+}
+.draft-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 22%, rgba(168, 42, 24, 0.22), transparent 58%),
+    radial-gradient(ellipse at 12% 50%, rgba(44, 96, 175, 0.22), transparent 46%),
+    radial-gradient(ellipse at 88% 50%, rgba(175, 36, 36, 0.24), transparent 46%),
+    linear-gradient(180deg, rgba(8, 6, 5, 0.85) 0%, rgba(10, 8, 7, 0.38) 32%, rgba(8, 6, 5, 0.92) 100%);
+  z-index: 1;
+}
+
+/* Top Broadcast Scoreboard */
+.draft-topbar {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 22px;
+  background: linear-gradient(180deg, rgba(18, 13, 11, 0.96), rgba(14, 10, 9, 0.86));
+  border-bottom: 2px solid #8c6a2e;
+  box-shadow: 0 6px 26px rgba(0, 0, 0, 0.78);
+}
+.draft-team-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.draft-team-banner.p0 {
+  justify-content: space-between;
+  background: linear-gradient(90deg, rgba(30, 62, 112, 0.55), rgba(16, 20, 30, 0.65));
+  border-left: 4px solid #5da2ff;
+}
+.draft-team-banner.p1 {
+  justify-content: space-between;
+  background: linear-gradient(270deg, rgba(118, 24, 24, 0.58), rgba(28, 14, 14, 0.65));
+  border-right: 4px solid #e64d4d;
+}
+.draft-team-meta.right {
+  text-align: right;
+}
+.draft-team-name {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: #f6e7cb;
+}
+.draft-team-sub {
+  font-size: 12px;
+  color: #bfb09a;
+  margin-top: 2px;
+}
+.bo3-pips {
+  display: flex;
+  gap: 8px;
+}
+.bo3-pip {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid #7d6746;
+  background: rgba(10, 8, 7, 0.85);
+  box-shadow: inset 0 0 6px rgba(0, 0, 0, 0.8);
+}
+.bo3-pip.p0.won {
+  border-color: #96c7ff;
+  background: radial-gradient(circle at 35% 35%, #d6ebff, #3e86e6 65%, #1c4680);
+  box-shadow: 0 0 12px rgba(93, 162, 255, 0.85);
+}
+.bo3-pip.p1.won {
+  border-color: #ffa2a2;
+  background: radial-gradient(circle at 35% 35%, #ffdada, #d93838 65%, #7a1414);
+  box-shadow: 0 0 12px rgba(230, 77, 77, 0.85);
+}
+
+.draft-center-crest {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.draft-crest-img {
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 10px rgba(235, 185, 78, 0.65));
+}
+.draft-crest-text {
+  text-align: center;
+}
+.draft-game-title {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 1.2px;
+  color: #f2c96b;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+}
+.draft-timeline {
+  display: flex;
+  gap: 6px;
+  margin-top: 5px;
+  justify-content: center;
+}
+.tl-step {
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 3px;
+  background: rgba(24, 19, 16, 0.88);
+  border: 1px solid #4d3d2e;
+  color: #8f806e;
+}
+.tl-step.done {
+  border-color: #7c6236;
+  color: #c7a96c;
+  background: rgba(66, 48, 22, 0.55);
+}
+.tl-step.active {
+  border-color: #f5cd70;
+  color: #1a1106;
+  background: linear-gradient(180deg, #f7d47c, #c89434);
+  box-shadow: 0 0 12px rgba(245, 205, 112, 0.6);
+}
+.tl-step.active.is-ban {
+  border-color: #ff7e7e;
+  color: #fff;
+  background: linear-gradient(180deg, #d93434, #871717);
+  box-shadow: 0 0 14px rgba(230, 62, 62, 0.75);
+}
+.draft-pvp-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.btn-gold-mini {
+  background: linear-gradient(180deg, #b8882d, #7a5514);
+  border-color: #e2b85b;
+  color: #fff5dd;
+}
+
+/* 3-Column Stage */
+.draft-stage {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 270px 1fr 270px;
+  gap: 16px;
+  padding: 14px 20px;
+  overflow: hidden;
+}
+
+.draft-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: rgba(15, 11, 10, 0.86);
+  border: 1px solid #4a392a;
+  border-radius: 6px;
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.65);
+  overflow-y: auto;
+}
+.draft-side.p0 { border-top: 3px solid #5da2ff; }
+.draft-side.p1 { border-top: 3px solid #e64d4d; }
+
+.draft-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  color: #d9c29c;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(200, 155, 60, 0.25);
+}
+.draft-you-badge {
+  padding: 1px 7px;
+  border-radius: 3px;
+  background: #d9a43c;
+  color: #140e07;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.draft-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.draft-slot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  background: rgba(24, 18, 16, 0.88);
+  border: 1px solid #3f3126;
+  border-radius: 5px;
+  min-height: 64px;
+  transition: all 0.2s ease;
+}
+.draft-slot.filled {
+  border-color: #c59a45;
+  background: linear-gradient(90deg, rgba(58, 42, 22, 0.72), rgba(22, 16, 14, 0.92));
+}
+.draft-slot.active-slot {
+  border-color: #f3ca6b;
+  box-shadow: 0 0 14px rgba(243, 202, 107, 0.38);
+  animation: draftPulse 1.8s infinite ease-in-out;
+}
+.draft-slot.staged-slot {
+  border-color: #6bd4ff;
+  background: rgba(24, 52, 78, 0.68);
+}
+.draft-slot.locked-pending {
+  border-color: #9e7e3c;
+  background: rgba(45, 35, 22, 0.75);
+}
+@keyframes draftPulse {
+  0%, 100% { box-shadow: 0 0 8px rgba(243, 202, 107, 0.28); }
+  50% { box-shadow: 0 0 18px rgba(243, 202, 107, 0.68); }
+}
+
+.ds-badge {
+  width: 28px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 3px 0;
+  border-radius: 3px;
+  background: rgba(200, 155, 60, 0.2);
+  border: 1px solid rgba(200, 155, 60, 0.45);
+  color: #f0c96f;
+  flex-shrink: 0;
+}
+.ds-portrait {
+  width: 48px;
+  height: 48px;
+  border-radius: 4px;
+  border: 1px solid #8a6d3b;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.ds-empty-icon {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  border: 1px dashed #594737;
+  background: rgba(12, 9, 8, 0.7);
+  font-size: 20px;
+  color: #7d6a57;
+  flex-shrink: 0;
+}
+.ds-info { min-width: 0; }
+.ds-name {
+  font-size: 14px;
+  font-weight: 800;
+  color: #f5e6ca;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ds-name.muted { color: #9c8c78; font-weight: 600; font-size: 13px; }
+.ds-sub { font-size: 11px; color: #b5a38d; margin-top: 2px; }
+
+.draft-mini-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #bfa98e;
+  margin-bottom: 5px;
+}
+.draft-ban-slot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  min-height: 54px;
+  border-radius: 5px;
+  background: rgba(34, 14, 14, 0.65);
+  border: 1px dashed #6b2b2b;
+}
+.draft-ban-slot.active-ban {
+  border-style: solid;
+  border-color: #ef4d4d;
+  box-shadow: 0 0 14px rgba(239, 77, 77, 0.45);
+}
+.draft-ban-slot.has-ban {
+  border-style: solid;
+  border-color: #c93a3a;
+  background: linear-gradient(90deg, rgba(84, 18, 18, 0.8), rgba(26, 11, 11, 0.9));
+}
+.ban-port-wrap {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+}
+.ban-port-wrap img:first-child {
+  width: 42px;
+  height: 42px;
+  border-radius: 4px;
+  filter: grayscale(0.75) brightness(0.65);
+  border: 1px solid #b53434;
+}
+.ban-skull-overlay {
+  position: absolute;
+  inset: 4px;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  opacity: 0.92;
+}
+.ban-name { font-size: 13px; font-weight: 800; color: #ffb3b3; }
+.ban-tag { font-size: 11px; color: #e27878; }
+.ban-empty { font-size: 12px; color: #9c7979; }
+
+.draft-locks-section {
+  padding-top: 6px;
+  border-top: 1px solid rgba(155, 115, 200, 0.25);
+}
+.draft-locks-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.lock-hero-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: rgba(54, 34, 72, 0.72);
+  border: 1px solid rgba(158, 116, 212, 0.55);
+  font-size: 11px;
+  color: #dfccff;
+}
+.lock-hero-chip img {
+  width: 20px;
+  height: 20px;
+  border-radius: 2px;
+  filter: grayscale(0.5);
+}
+
+/* Center Pool & Command Bar */
+.draft-center {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+.draft-step-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(48, 32, 16, 0.92), rgba(22, 16, 13, 0.9));
+  border: 1px solid #b88c3a;
+}
+.draft-step-banner.ban-phase {
+  background: linear-gradient(90deg, rgba(96, 18, 18, 0.92), rgba(28, 12, 12, 0.9));
+  border-color: #e64d4d;
+}
+.draft-step-badge {
+  padding: 5px 12px;
+  border-radius: 4px;
+  background: #e5b855;
+  color: #181006;
+  font-weight: 900;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+.draft-step-banner.ban-phase .draft-step-badge {
+  background: #e64242;
+  color: #fff;
+}
+.draft-step-title { font-size: 15px; font-weight: 800; color: #f8ebd2; }
+.draft-step-sub { font-size: 12px; color: #cbbba4; margin-top: 2px; }
+.draft-global-bans {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.gb-label { font-size: 11px; color: #eb8a8a; font-weight: 700; }
+.gb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(110, 20, 20, 0.85);
+  border: 1px solid #d94c4c;
+  font-size: 11px;
+  color: #ffd0d0;
+}
+.gb-chip img { width: 18px; height: 18px; border-radius: 2px; filter: grayscale(0.7); }
+
+/* 18-Hero Pool Grid (6x3) */
+.draft-pool-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-rows: minmax(92px, 1fr);
+  gap: 8px;
+  padding: 10px;
+  background: rgba(12, 9, 8, 0.82);
+  border: 1px solid #49382a;
+  border-radius: 6px;
+  overflow-y: auto;
+}
+.draft-hero-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 2px solid #4c3b2c;
+  background: #17120f;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.draft-hero-card:hover:not(.disabled) {
+  transform: translateY(-2px);
+  border-color: #e8be66;
+  box-shadow: 0 4px 16px rgba(232, 190, 102, 0.35);
+}
+.draft-hero-card.staged-pick {
+  border-color: #5fd0ff;
+  box-shadow: 0 0 18px rgba(95, 208, 255, 0.65);
+  transform: translateY(-2px);
+}
+.draft-hero-card.staged-ban {
+  border-color: #ff4d4d;
+  box-shadow: 0 0 18px rgba(255, 77, 77, 0.72);
+  transform: translateY(-2px);
+}
+.draft-hero-card.disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+.draft-hero-card.is-banned {
+  border-color: #8c2424;
+  opacity: 0.55;
+}
+.draft-hero-card.is-banned .dhc-img { filter: grayscale(0.95) brightness(0.45); }
+.draft-hero-card.is-self-locked {
+  border-color: #6b4c94;
+  opacity: 0.55;
+}
+.draft-hero-card.is-self-locked .dhc-img { filter: grayscale(0.75) brightness(0.5); }
+.draft-hero-card.is-protected {
+  border-color: #b88b32;
+  opacity: 0.62;
+}
+
+.dhc-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+.dhc-skull {
+  position: relative;
+  z-index: 2;
+  width: 42px;
+  height: 42px;
+  margin-bottom: auto;
+  margin-top: 14px;
+  opacity: 0.88;
+  pointer-events: none;
+}
+.dhc-name {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  padding: 4px 4px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #f6e7cc;
+  background: linear-gradient(180deg, transparent, rgba(10, 7, 6, 0.92) 45%);
+  text-shadow: 0 1px 4px #000;
+}
+.dhc-stamp {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 3;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+}
+.dhc-stamp.ban { background: #c92626; color: #fff; }
+.dhc-stamp.pick { background: #c89632; color: #161006; }
+.dhc-stamp.staged { background: #36a9e1; color: #08131a; }
+.dhc-stamp.lock { background: #6f45a8; color: #f2e5ff; }
+.dhc-stamp.prot { background: #8f6b24; color: #fff2cc; }
+
+/* Bottom Command Bar */
+.draft-command-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: rgba(16, 12, 10, 0.94);
+  border: 1px solid #634d35;
+  border-radius: 6px;
+}
+.draft-hover-info {
+  font-size: 12px;
+  color: #cbbba4;
+}
+.draft-hover-info b { color: #f4cd72; }
+.draft-hover-info span { color: #f2e5ce; font-weight: 700; }
+
+.draft-action-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.draft-staged-preview {
+  display: flex;
+  gap: 6px;
+}
+.staged-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: rgba(34, 72, 112, 0.85);
+  border: 1px solid #6bd4ff;
+  font-size: 12px;
+  font-weight: 700;
+  color: #eaf7ff;
+}
+.staged-chip.ban {
+  background: rgba(112, 22, 22, 0.88);
+  border-color: #ff6b6b;
+  color: #ffe2e2;
+}
+.staged-chip img { width: 22px; height: 22px; border-radius: 3px; }
+
+/* Bottom History Bar */
+.draft-history-bar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 6px 16px;
+  background: rgba(12, 9, 8, 0.94);
+  border-top: 1px solid #4a392a;
+  font-size: 12px;
+}
+.dh-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px;
+  border-radius: 4px;
+  background: rgba(32, 24, 18, 0.85);
+  border: 1px solid #59442e;
+}
+.dh-game { font-weight: 900; color: #e8be66; }
+.dh-win { color: #d8ead0; }
+.dh-bans { color: #d48989; }
+
+/* Results Modal BO3 Recap */
+.champ-res-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 5px;
+  background: rgba(18, 13, 10, 0.85);
+  border: 1px solid rgba(200, 155, 60, 0.45);
+  text-align: left;
+  font-size: 12px;
+}
+.champ-res-score {
+  font-size: 14px;
+  color: #f3cc73;
+  margin-bottom: 6px;
+  text-align: center;
+}
+.champ-res-row {
+  color: #d6c5ad;
+  padding: 2px 0;
+}
+
+
+/* ============================================================================
+   50/50 THEATRICAL BP STAGE + GRITTY DARKEST DUNGEON DECK + AUTHENTIC BENCH
+   ============================================================================ */
+
+#view-draft {
+  font-family: "Georgia", "Palatino Linotype", "Noto Serif SC", serif;
+  background: #080605;
+}
+
+/* Upper 50%: Theatrical Rim-Lit Spine Stage */
+.draft-stage-half {
+  position: relative;
+  flex: 0 0 49%;
+  min-height: 240px;
+  width: 100%;
+  overflow: hidden;
+  background: #090605;
+}
+.draft-stage-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Overlaid weathered broadcast header (compact, gritty gothic iron) */
+.draft-stage-half .draft-topbar {
+  position: relative;
+  z-index: 4;
+  padding: 6px 24px;
+  background: linear-gradient(180deg, rgba(10, 6, 5, 0.92) 0%, rgba(12, 8, 7, 0.58) 78%, rgba(0, 0, 0, 0) 100%);
+  border-bottom: none;
+  box-shadow: none;
+}
+.draft-stage-half .draft-team-banner {
+  padding: 5px 12px;
+  border-radius: 2px;
+  background: rgba(14, 10, 8, 0.78);
+  border: 1px solid #59442b;
+  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.85), 0 3px 12px rgba(0, 0, 0, 0.7);
+}
+.draft-stage-half .draft-team-banner.p0 { border-left: 3px solid #6ba6e8; }
+.draft-stage-half .draft-team-banner.p1 { border-right: 3px solid #c93838; }
+.draft-stage-half .draft-crest-img { width: 34px; height: 34px; }
+.draft-stage-half .draft-game-title { font-size: 13px; letter-spacing: 1.4px; }
+
+/* Authentic Guild Header Poster Cards on Stage Flanks */
+.draft-poster-card {
+  position: absolute;
+  bottom: 12px;
+  z-index: 5;
+  width: 196px;
+  background: #100b09;
+  border: 2px solid #7d5d30;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.92), inset 0 0 14px rgba(0, 0, 0, 0.85);
+  overflow: hidden;
+  pointer-events: none;
+}
+.draft-poster-card.left { left: 16px; border-color: #6a8eb8; }
+.draft-poster-card.right { right: 16px; border-color: #a83c34; }
+.draft-poster-card img {
+  display: block;
+  width: 100%;
+  height: 112px;
+  object-fit: cover;
+  object-position: center top;
+  filter: contrast(1.08) sepia(0.12);
+}
+.draft-poster-caption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: linear-gradient(180deg, #1b130e, #0c0806);
+  border-top: 1px solid #5a4326;
+}
+.dp-tag {
+  padding: 1px 5px;
+  font-size: 10px;
+  font-weight: 900;
+  background: #7a1c1c;
+  border: 1px solid #c99442;
+  color: #f7dfb0;
+}
+.dp-name {
+  font-size: 12px;
+  font-weight: 800;
+  color: #ead8b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@keyframes posterPop {
+  0% { opacity: 0; transform: translateY(10px) scale(0.95); filter: brightness(1.4); }
+  100% { opacity: 1; transform: translateY(0) scale(1); filter: brightness(1); }
+}
+.poster-pop {
+  animation: posterPop 0.28s cubic-bezier(0.22, 0.85, 0.36, 1) forwards;
+}
+
+/* Iron Transition Divider */
+.draft-divider {
+  flex: 0 0 10px;
+  height: 10px;
+  z-index: 6;
+}
+
+/* Lower 50%: Gritty Weathered Gothic BP Control Deck */
+.draft-deck-half {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(72, 24, 16, 0.28), transparent 62%),
+    linear-gradient(180deg, #130e0c 0%, #0b0807 100%);
+  box-shadow: inset 0 8px 24px rgba(0, 0, 0, 0.85);
+}
+.draft-deck-half .draft-stage {
+  grid-template-columns: 230px 1fr 230px;
+  gap: 10px;
+  padding: 8px 14px;
+}
+.draft-deck-half .draft-side {
+  padding: 8px 9px;
+  gap: 6px;
+  border-radius: 2px;
+  background: rgba(14, 10, 9, 0.94);
+  border: 1px solid #4d3a27;
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.85);
+}
+.draft-deck-half .draft-slots {
+  gap: 4px;
+}
+.draft-deck-half .draft-slot {
+  min-height: 40px;
+  padding: 4px 7px;
+  gap: 7px;
+  border-radius: 2px;
+  border-color: #3d2e21;
+  background: rgba(20, 14, 12, 0.92);
+}
+.draft-deck-half .ds-portrait,
+.draft-deck-half .ds-empty-icon {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+  border-radius: 2px;
+}
+.draft-deck-half .ds-name { font-size: 12px; }
+.draft-deck-half .ds-sub { font-size: 10px; }
+.draft-deck-half .draft-ban-slot {
+  min-height: 40px;
+  padding: 4px 7px;
+  border-radius: 2px;
+}
+.draft-deck-half .ban-port-wrap,
+.draft-deck-half .ban-port-wrap img:first-child {
+  width: 32px;
+  height: 32px;
+}
+.draft-deck-half .ban-skull-overlay { width: 24px; height: 24px; }
+
+/* Compact 9x2 Hero Pool Grid so all 18 heroes fit cleanly in lower 50% */
+.draft-deck-half .draft-step-banner {
+  padding: 6px 10px;
+  border-radius: 2px;
+  border-color: #7c5c2e;
+  background: linear-gradient(90deg, rgba(44, 24, 14, 0.95), rgba(18, 12, 10, 0.95));
+}
+.draft-deck-half .draft-step-badge { font-size: 13px; padding: 3px 9px; border-radius: 2px; }
+.draft-deck-half .draft-step-title { font-size: 13px; }
+.draft-deck-half .draft-step-sub { font-size: 11px; }
+
+.draft-deck-half .draft-pool-grid {
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-auto-rows: minmax(66px, 1fr);
+  gap: 6px;
+  padding: 7px;
+  border-radius: 2px;
+  border-color: #4a3726;
+  background: rgba(9, 7, 6, 0.92);
+}
+.draft-deck-half .draft-hero-card {
+  border-radius: 2px;
+  border: 2px solid #443324;
+  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.75);
+}
+.draft-deck-half .dhc-name { font-size: 11px; padding: 2px 3px; }
+.draft-deck-half .dhc-stamp { font-size: 9px; padding: 1px 4px; border-radius: 1px; }
+.draft-deck-half .draft-command-bar {
+  padding: 6px 10px;
+  border-radius: 2px;
+  border-color: #5a432b;
+  background: rgba(14, 10, 8, 0.96);
+}
+
+/* ============================================================================
+   AUTHENTIC SINGLE-BACKDROP PARTY SETUP BENCH (Large Rim-Lit Heroes + Depth)
+   Used for BOTH Championship AND Standard Matches!
+   ============================================================================ */
+.party-bench-wrap {
+  position: relative;
+  width: 100%;
+  height: clamp(230px, 34vh, 320px);
+  flex-shrink: 0;
+  border: 2px solid #594329;
+  border-bottom: none;
+  border-radius: 2px 2px 0 0;
+  overflow: hidden;
+  background: #0a0706;
+  box-shadow: inset 0 0 26px rgba(0, 0, 0, 0.85), 0 6px 20px rgba(0, 0, 0, 0.7);
+}
+.bench-divider {
+  height: 8px;
+  flex-shrink: 0;
+  margin-bottom: 2px;
+}
+.party-bench-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  user-select: none;
+}
+
+
+/* ============================================================================
+   PARTY SETUP LOWER DECK: 1-ROW SKILL ICONS + 2-ROW TRINKETS + FULL HERO PANEL
+   ============================================================================ */
+
+.setup-loadout-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.setup-skills-section,
+.setup-trinkets-section {
+  background: linear-gradient(180deg, rgba(22, 16, 13, 0.96), rgba(12, 9, 8, 0.98));
+  border: 1px solid #59442c;
+  border-radius: 2px;
+  padding: 6px 10px;
+  min-width: 0;
+  overflow: hidden;
+  box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.75);
+}
+
+.skill-count-pill {
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #f3ce77;
+  background: rgba(90, 62, 22, 0.45);
+  border: 1px solid #8a6732;
+  border-radius: 2px;
+}
+
+/* Single Horizontal Row of Skill Icons */
+.skill-icon-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.skill-icon-btn {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 2px solid #443426;
+  border-radius: 3px;
+  background: #100b09;
+  cursor: pointer;
+  flex-shrink: 0;
+  overflow: hidden;
+  opacity: 0.62;
+  transition: transform 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+}
+.skill-icon-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.skill-icon-btn:hover {
+  opacity: 0.95;
+  border-color: #b8914a;
+  transform: translateY(-1px);
+}
+.skill-icon-btn.equipped {
+  opacity: 1;
+  border-color: #d6a648;
+  box-shadow: 0 0 10px rgba(214, 166, 72, 0.35);
+}
+.skill-icon-btn.inspected {
+  opacity: 1;
+  border-color: #ffe399;
+  box-shadow: 0 0 14px rgba(255, 220, 120, 0.65);
+  transform: translateY(-2px);
+}
+.sib-check {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 15px;
+  height: 15px;
+  line-height: 15px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 900;
+  background: #c89632;
+  color: #120c05;
+  border-radius: 2px;
+}
+
+/* Clicked Skill Detail Bar */
+.skill-detail-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 7px 10px;
+  background: rgba(10, 7, 6, 0.88);
+  border: 1px solid #493726;
+  border-radius: 2px;
+  min-height: 52px;
+}
+.sdb-icon {
+  width: 38px;
+  height: 38px;
+  border: 1px solid #7d5f34;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+.sdb-info {
+  flex: 1;
+  min-width: 0;
+}
+.sdb-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 2px;
+}
+.sdb-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: #f3d79d;
+}
+.sdb-desc {
+  font-size: 12px;
+  color: #cbbba4;
+  line-height: 1.35;
+}
+.sdb-btn {
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sdb-abom-note {
+  font-size: 11px;
+  color: #c8a258;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* Spacious 2-Row Horizontal Trinket Picker */
+.setup-trinkets-section {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.equipped-trinkets.inline {
+  display: flex;
+  gap: 6px;
+  margin: 0 auto 0 10px;
+}
+.trinket-picker.two-row-grid {
+  display: grid;
+  grid-template-rows: repeat(2, 58px);
+  grid-auto-flow: column;
+  grid-auto-columns: 224px;
+  gap: 6px;
+  margin-top: 6px;
+  padding-bottom: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-height: none;
+  height: 132px;
+  width: 100%;
+  min-width: 0;
+}
+.trinket-picker.two-row-grid .trinket-row {
+  height: 58px;
+  padding: 4px 8px;
+  margin: 0;
+  box-sizing: border-box;
+  align-items: center;
+}
+.trinket-picker.two-row-grid .trinket-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+/* Right Sidebar: Full Character Stats & Resistances Panel */
+.setup-hero-full-panel {
+  background: linear-gradient(180deg, rgba(26, 18, 14, 0.96), rgba(13, 9, 8, 0.98));
+  border: 1px solid #6b5233;
+  border-radius: 3px;
+  padding: 10px;
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.8);
+}
+.shfp-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(180, 140, 72, 0.28);
+}
+.shfp-portrait {
+  width: 54px;
+  height: 54px;
+  border-radius: 3px;
+  border: 2px solid #8a6b38;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.shfp-meta {
+  flex: 1;
+  min-width: 0;
+}
+.shfp-meta .sheet-hero-title {
+  font-family: "Georgia", "Noto Serif SC", serif;
+  font-size: 14px;
+  font-weight: 800;
+  color: #f3d79d;
+  margin-bottom: 4px;
+}
+.shfp-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 8px;
+  margin-top: 8px;
+}
+.shfp-stat {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 6px;
+  background: rgba(10, 7, 6, 0.72);
+  border: 1px solid #3c2e22;
+  border-radius: 2px;
+  font-size: 11px;
+  color: #b7a48c;
+}
+.shfp-stat b {
+  color: #f5e6ca;
+  font-weight: 800;
+}
+.shfp-res-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 6px;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(180, 140, 72, 0.2);
+}
+.shfp-res {
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 6px;
+  font-size: 11px;
+  color: #a8957e;
+  background: rgba(18, 13, 11, 0.65);
+  border-radius: 2px;
+}
+.shfp-res b {
+  color: #e6c478;
+}
+
+/* Championship Opponent Drafted Lineup Preview (without trinkets/skills) */
+.setup-enemy-draft-box {
+  background: linear-gradient(180deg, rgba(44, 14, 14, 0.92), rgba(18, 8, 8, 0.96));
+  border: 1px solid #963434;
+  border-radius: 3px;
+  padding: 8px 10px;
+}
+.sed-head {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f4a4a4;
+  margin-bottom: 6px;
+}
+.sed-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.sed-hero {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  background: rgba(14, 7, 7, 0.85);
+  border: 1px solid #632727;
+  border-radius: 2px;
+}
+.sed-hero img {
+  width: 28px;
+  height: 28px;
+  border-radius: 2px;
+  border: 1px solid #8c3434;
+  flex-shrink: 0;
+}
+.sed-name {
+  font-size: 11px;
+  font-weight: 700;
+  color: #eed6d6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+.sed-tag {
+  font-size: 9px;
+  font-weight: 900;
+  padding: 1px 4px;
+  background: #6b1d1d;
+  color: #ffd5d5;
+  border-radius: 2px;
+}

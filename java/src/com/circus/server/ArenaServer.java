@@ -7,6 +7,8 @@ import com.circus.assets.LocalizationStore;
 import com.circus.assets.SpineConverter;
 import com.circus.bot.BotRegistry;
 import com.circus.bot.TeamConfigStore;
+import com.circus.championship.ChampionshipRegistry;
+import com.circus.championship.ChampionshipSimulator;
 import com.circus.engine.ArenaEngine;
 import com.circus.engine.GameData;
 import com.circus.engine.Models.*;
@@ -148,6 +150,7 @@ public final class ArenaServer {
             boot.put("teams", reloadedTeams.values().stream().map(TeamConfigStore.TeamEntry::toMap).toList());
             boot.put("bots", BotRegistry.availableTypes());
             boot.put("bot_classes", BotRegistry.availableBotClasses());
+            boot.put("championship_bots", ChampionshipRegistry.availableChampionshipBots());
             boot.put("cpu_cores", Math.max(1, Runtime.getRuntime().availableProcessors()));
             boot.put("arena_tiers", List.of("novice", "apprentice", "veteran", "champion", "darkest"));
             boot.put("audio_manifest", ae.buildSoundManifest());
@@ -253,14 +256,16 @@ public final class ArenaServer {
 
         if ("/api/rooms".equals(path) && "POST".equals(req.method)) {
             Map<String, Object> body = req.bodyJson();
+            boolean championship = Json.boolVal(body, "championship", false);
             Double sharedBudget = parseOptionalBudgetOrSteps(body.get("steps"), body.get("budget"));
             Double bot0Budget = parseOptionalBudgetOrSteps(body.get("bot0_steps"), body.get("bot0_budget"));
             Double bot1Budget = parseOptionalBudgetOrSteps(body.get("bot1_steps"), body.get("bot1_budget"));
             Room room = RoomManager.INSTANCE.createRoom(
                     Json.str(body, "mode", "vs_bot"),
+                    championship,
                     Json.str(body, "arena_tier", "darkest"),
-                    Json.str(body, "bot0_type", "tactical"),
-                    Json.str(body, "bot1_type", "tactical"),
+                    Json.str(body, "bot0_type", championship ? "champ_s_counter" : "tactical"),
+                    Json.str(body, "bot1_type", championship ? "champ_s_denial" : "tactical"),
                     emptyToNull(Json.str(body, "bot0_preset", null)),
                     emptyToNull(Json.str(body, "bot1_preset", null)),
                     emptyToNull(Json.str(body, "bot0_class", Json.str(body, "bot0_bot", null))),
@@ -305,7 +310,8 @@ public final class ArenaServer {
             res.sendJson(200, Map.of(
                     "teams", teams,
                     "bots", BotRegistry.availableTypes(),
-                    "bot_classes", BotRegistry.availableBotClasses()
+                    "bot_classes", BotRegistry.availableBotClasses(),
+                    "championship_bots", ChampionshipRegistry.availableChampionshipBots()
             ));
             return;
         }
@@ -439,6 +445,15 @@ public final class ArenaServer {
                 return;
             }
         }
+        if (path.startsWith("/api/guild_header/")) {
+            String hid = path.substring("/api/guild_header/".length()).trim();
+            if (!hid.isEmpty() && !hid.contains("/") && !hid.contains("..")) {
+                Path p = resolver.resolveHeroGuildHeader(hid);
+                if (p == null) { res.sendText(404, "Not found", null); return; }
+                res.sendFile(p, "image/png", range, CACHE_1DAY);
+                return;
+            }
+        }
         if (path.startsWith("/api/skill_icon/")) {
             String[] seg = splitPath(path.substring("/api/skill_icon/".length()));
             if (seg.length == 2) {
@@ -561,7 +576,9 @@ public final class ArenaServer {
     }
 
     private record ParsedTournamentRequest(
+            boolean championship,
             List<Simulator.BotSpec> specs,
+            List<String> championshipBotIds,
             int matchesPerPair,
             int workers,
             long seed,
@@ -574,14 +591,17 @@ public final class ArenaServer {
 
     @SuppressWarnings("unchecked")
     private ParsedTournamentRequest parseTournamentRequest(Map<String, Object> body) {
+        boolean championship = Json.boolVal(body, "championship", false);
         List<Object> rawBots = Json.listVal(body, "bots");
         if (rawBots.isEmpty()) {
-            rawBots = List.of("direct_kill", "stun_kill", "iron_wall", "iron_hound", "shuffle_kill");
+            rawBots = championship
+                    ? List.of("champ_s_counter", "champ_s_denial", "champ_a_counter", "champ_a_denial", "champ_b_counter", "champ_b_denial")
+                    : List.of("direct_kill", "stun_kill", "iron_wall", "iron_hound", "shuffle_kill");
         }
         int defaultWorkers = Math.max(1, Runtime.getRuntime().availableProcessors());
         int matchesRaw = body.containsKey("matches")
-                ? Json.intVal(body, "matches", 30)
-                : Json.intVal(body, "matches_per_pair", 30);
+                ? Json.intVal(body, "matches", championship ? 4 : 30)
+                : Json.intVal(body, "matches_per_pair", championship ? 4 : 30);
         int matchesPerPair = Math.min(1000, Math.max(1, matchesRaw));
         int workers = Math.min(Math.max(32, defaultWorkers * 2), Math.max(1, Json.intVal(body, "workers", defaultWorkers)));
         long seed = parseLongVal(body, "seed", 42L);
@@ -593,22 +613,27 @@ public final class ArenaServer {
         Double timeBudget = parseOptionalBudget(body);
 
         List<Simulator.BotSpec> specs = new ArrayList<>();
+        List<String> champIds = new ArrayList<>();
         for (Object entry : rawBots) {
             if (entry instanceof String s) {
-                if (!s.isBlank()) specs.add(Simulator.BotSpec.parse(s));
+                if (!s.isBlank()) {
+                    specs.add(Simulator.BotSpec.parse(s));
+                    champIds.add(s.trim());
+                }
             } else if (entry instanceof Map<?, ?> m) {
                 Map<String, Object> mp = (Map<String, Object>) m;
                 String type = Json.str(mp, "type", Json.str(mp, "team", "tactical"));
                 String preset = emptyToNull(Json.str(mp, "preset", null));
                 String botCls = emptyToNull(Json.str(mp, "bot", Json.str(mp, "bot_class", null)));
                 specs.add(new Simulator.BotSpec(type, preset, botCls));
+                champIds.add(botCls != null ? botCls : type);
             }
         }
         boolean mirror = specs.size() == 1;
         int effCount = mirror ? 2 : specs.size();
         int pairs = effCount >= 2 ? (effCount * (effCount - 1)) / 2 : 0;
         return new ParsedTournamentRequest(
-                specs, matchesPerPair, workers, seed, maxRounds, saveReplays, timeBudget, pairs * matchesPerPair, mirror
+                championship, specs, champIds, matchesPerPair, workers, seed, maxRounds, saveReplays, timeBudget, pairs * matchesPerPair, mirror
         );
     }
 
@@ -619,9 +644,12 @@ public final class ArenaServer {
             return;
         }
 
-        Simulator.TournamentReport report = Simulator.runTournament(
-                pr.specs, pr.matchesPerPair, pr.workers, pr.seed, pr.maxRounds, pr.saveReplays, Config.REPLAY_DIR, pr.timeBudget
-        );
+        Simulator.TournamentReport report = pr.championship
+                ? ChampionshipSimulator.runChampionshipTournament(
+                        pr.championshipBotIds, pr.matchesPerPair, pr.workers, pr.seed, pr.maxRounds,
+                        pr.saveReplays, Config.REPLAY_DIR, Config.TOURNAMENT_DIR, null)
+                : Simulator.runTournament(
+                        pr.specs, pr.matchesPerPair, pr.workers, pr.seed, pr.maxRounds, pr.saveReplays, Config.REPLAY_DIR, pr.timeBudget);
         res.sendJson(200, report.toApiMap());
     }
 
@@ -641,14 +669,17 @@ public final class ArenaServer {
 
         Thread runner = new Thread(() -> {
             try {
-                Simulator.TournamentReport report = Simulator.runTournament(
-                        pr.specs, pr.matchesPerPair, pr.workers, pr.seed, pr.maxRounds,
-                        pr.saveReplays, Config.REPLAY_DIR, Config.TOURNAMENT_DIR, pr.timeBudget,
-                        (completed, total, elapsedSec) -> {
-                            job.completed = completed;
-                            job.elapsedSec = elapsedSec;
-                        }
-                );
+                Simulator.ProgressListener listener = (completed, total, elapsedSec) -> {
+                    job.completed = completed;
+                    job.elapsedSec = elapsedSec;
+                };
+                Simulator.TournamentReport report = pr.championship
+                        ? ChampionshipSimulator.runChampionshipTournament(
+                                pr.championshipBotIds, pr.matchesPerPair, pr.workers, pr.seed, pr.maxRounds,
+                                pr.saveReplays, Config.REPLAY_DIR, Config.TOURNAMENT_DIR, listener)
+                        : Simulator.runTournament(
+                                pr.specs, pr.matchesPerPair, pr.workers, pr.seed, pr.maxRounds,
+                                pr.saveReplays, Config.REPLAY_DIR, Config.TOURNAMENT_DIR, pr.timeBudget, listener);
                 job.completed = report.totalMatches();
                 job.elapsedSec = report.elapsedSec();
                 job.result = report.toApiMap();
@@ -726,7 +757,7 @@ public final class ArenaServer {
         room.sockets.get(seat).add(ws);
         try {
             room.broadcastRoomState();
-            if (("COMBAT".equals(room.phase) || "FINISHED".equals(room.phase)) && room.engine != null) {
+            if (("COMBAT".equals(room.phase) || "GAME_OVER".equals(room.phase) || "FINISHED".equals(room.phase)) && room.engine != null) {
                 int viewer = (seat == 1) ? 1 : 0;
                 Map<String, Object> msg = new LinkedHashMap<>();
                 msg.put("type", "COMBAT_UPDATE");
@@ -734,8 +765,10 @@ public final class ArenaServer {
                 msg.put("viewer_team", viewer);
                 msg.put("events", Collections.emptyList());
                 msg.put("observation", room.engine.getObservation(viewer).toMap());
-                msg.put("room", room.seatStatus());
+                msg.put("room", room.seatStatus(seat));
                 ws.sendJson(msg);
+            } else if (room.championship && "DRAFT".equals(room.phase)) {
+                room.startBotDraftIfNeeded();
             } else if ("bot_vs_bot".equals(room.mode) && "SETUP".equals(room.phase)) {
                 room.startCombatIfReady();
             }
@@ -745,12 +778,28 @@ public final class ArenaServer {
                 Map<String, Object> msg = Json.parseObject(text);
                 String mtype = Json.str(msg, "type", "");
 
-                if ("SET_TEAM".equals(mtype) && (seat == 0 || seat == 1)) {
+                if ("DRAFT_SUBMIT".equals(mtype) && (seat == 0 || seat == 1)) {
+                    List<Object> rawHeroes = Json.listVal(msg, "heroes");
+                    List<String> heroIds = new ArrayList<>(rawHeroes.size());
+                    for (Object o : rawHeroes) {
+                        if (o != null) heroIds.add(String.valueOf(o));
+                    }
+                    String err = room.handleDraftSubmit(seat, heroIds);
+                    if (err != null) {
+                        ws.sendJson(Map.of("type", "ERROR", "message", err));
+                    }
+                } else if ("NEXT_GAME".equals(mtype)) {
+                    room.advanceNextGame();
+                } else if ("SET_TEAM".equals(mtype) && (seat == 0 || seat == 1)) {
                     if ("SETUP".equals(room.phase)) {
                         Map<String, Object> teamMap = Json.mapVal(msg, "team");
                         if (teamMap != null) {
                             TeamConfig cfg = TeamConfig.fromMap(teamMap);
                             String err = ArenaEngine.validateTeamConfig(cfg);
+                            if (err == null && room.championship && room.draft != null) {
+                                List<String> hids = cfg.heroes.stream().map(h -> h.heroId).toList();
+                                err = room.draft.validateLoadoutMatchesDraft(seat, hids);
+                            }
                             if (err != null) {
                                 ws.sendJson(Map.of("type", "ERROR", "message", err));
                                 continue;
@@ -771,6 +820,10 @@ public final class ArenaServer {
                         if (teamMap != null) {
                             TeamConfig cfg = TeamConfig.fromMap(teamMap);
                             String err = ArenaEngine.validateTeamConfig(cfg);
+                            if (err == null && room.championship && room.draft != null) {
+                                List<String> hids = cfg.heroes.stream().map(h -> h.heroId).toList();
+                                err = room.draft.validateLoadoutMatchesDraft(seat, hids);
+                            }
                             if (err != null) {
                                 ws.sendJson(Map.of("type", "ERROR", "message", err));
                                 continue;
@@ -778,6 +831,10 @@ public final class ArenaServer {
                             room.teamConfigs[seat] = cfg;
                         } else if (room.teamConfigs[seat] != null) {
                             String err = ArenaEngine.validateTeamConfig(room.teamConfigs[seat]);
+                            if (err == null && room.championship && room.draft != null) {
+                                List<String> hids = room.teamConfigs[seat].heroes.stream().map(h -> h.heroId).toList();
+                                err = room.draft.validateLoadoutMatchesDraft(seat, hids);
+                            }
                             if (err != null) {
                                 ws.sendJson(Map.of("type", "ERROR", "message", err));
                                 continue;

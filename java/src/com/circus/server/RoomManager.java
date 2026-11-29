@@ -2,6 +2,11 @@ package com.circus.server;
 
 import com.circus.bot.Bot;
 import com.circus.bot.BotRegistry;
+import com.circus.championship.ChampionshipBot;
+import com.circus.championship.ChampionshipBotBase;
+import com.circus.championship.ChampionshipRegistry;
+import com.circus.championship.ChampionshipTimeoutExecutor;
+import com.circus.championship.DraftState;
 import com.circus.engine.ArenaEngine;
 import com.circus.engine.GameData;
 import com.circus.engine.Models.*;
@@ -13,8 +18,8 @@ import java.util.concurrent.*;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * Multiplayer Room Manager: Local 2-Player PvP, Human vs Bot, and Bot vs Bot Spectate.
- * 100% protocol parity with server/rooms.py.
+ * Multiplayer Room Manager: Local 2-Player PvP, Human vs Bot, Bot vs Bot Spectate,
+ * and Best-of-3 (BO3) Championship Mode with Simultaneous Ban/Pick & 0.6s Bot Timeout.
  */
 public final class RoomManager {
     public static final RoomManager INSTANCE = new RoomManager();
@@ -25,6 +30,8 @@ public final class RoomManager {
     public static final class Room {
         public final String roomId;
         public final String mode; // "pvp" | "vs_bot" | "bot_vs_bot"
+        public final boolean championship;
+        public final DraftState draft; // non-null when championship == true
         public volatile String arenaTier;
         public final String bot0Type;
         public final String bot1Type;
@@ -38,34 +45,46 @@ public final class RoomManager {
 
         public volatile ArenaEngine engine = null;
         public final Map<Integer, Bot> bots = new ConcurrentHashMap<>();
-        public volatile String phase = "SETUP"; // SETUP | COMBAT | FINISHED
+        public final Map<Integer, ChampionshipBot> champBots = new ConcurrentHashMap<>();
+        public volatile String phase = "SETUP"; // DRAFT | SETUP | COMBAT | GAME_OVER | FINISHED
         public volatile boolean paused = false;
 
         // seat (0, 1, -1) -> connected WebSockets
         public final Map<Integer, Set<WsSession>> sockets = new ConcurrentHashMap<>();
         private final ReentrantLock lock = new ReentrantLock();
         private volatile Thread botLoopThread = null;
+        private volatile Thread bvbDraftThread = null;
         private volatile int matchEpoch = 0;
         public volatile Map<String, Object> lastSearchStats = null;
 
-        public Room(String roomId, String mode, String arenaTier,
+        public Room(String roomId, String mode, boolean championship, String arenaTier,
                     String bot0Type, String bot1Type, String bot0Preset, String bot1Preset) {
             this.roomId = roomId;
             this.mode = mode;
+            this.championship = championship;
+            this.draft = championship ? new DraftState() : null;
             this.arenaTier = arenaTier;
             this.bot0Type = bot0Type;
             this.bot1Type = bot1Type;
             this.bot0Preset = bot0Preset;
             this.bot1Preset = bot1Preset;
+            if (championship) {
+                this.phase = "DRAFT";
+            }
             sockets.put(0, ConcurrentHashMap.newKeySet());
             sockets.put(1, ConcurrentHashMap.newKeySet());
             sockets.put(-1, ConcurrentHashMap.newKeySet());
         }
 
         public Map<String, Object> seatStatus() {
+            return seatStatus(-1);
+        }
+
+        public Map<String, Object> seatStatus(int viewerSeat) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("room_id", roomId);
             m.put("mode", mode);
+            m.put("championship", championship);
             m.put("arena_tier", arenaTier);
             m.put("phase", phase);
             m.put("paused", paused);
@@ -77,18 +96,21 @@ public final class RoomManager {
             m.put("p1_name", playerNames[1]);
             m.put("p0_team", teamConfigs[0] != null ? teamConfigs[0].toMap() : null);
             m.put("p1_team", teamConfigs[1] != null ? teamConfigs[1].toMap() : null);
+            if (championship && draft != null) {
+                m.put("draft", draft.toMapForViewer(viewerSeat));
+                m.put("bot_timeout_ms", ChampionshipBot.CHAMPIONSHIP_TIMEOUT_MS);
+            }
             return m;
         }
 
         public void broadcastRoomState() {
-            Map<String, Object> status = seatStatus();
             for (int seat : new int[]{0, 1, -1}) {
                 Set<WsSession> set = sockets.get(seat);
                 if (set == null || set.isEmpty()) continue;
                 Map<String, Object> msg = new LinkedHashMap<>();
                 msg.put("type", "ROOM_STATE");
                 msg.put("seat", seat);
-                msg.put("room", status);
+                msg.put("room", seatStatus(seat));
                 sendMany(set, msg);
             }
         }
@@ -96,7 +118,6 @@ public final class RoomManager {
         public void broadcastCombatUpdate(List<Map<String, Object>> events) {
             ArenaEngine eng = this.engine;
             if (eng == null) return;
-            Map<String, Object> status = seatStatus();
             Map<String, Object> obs0 = null;
             Map<String, Object> obs1 = null;
             for (int seat : new int[]{0, 1, -1}) {
@@ -117,7 +138,7 @@ public final class RoomManager {
                 msg.put("viewer_team", viewer);
                 msg.put("events", events);
                 msg.put("observation", obsMap);
-                msg.put("room", status);
+                msg.put("room", seatStatus(seat));
                 if (lastSearchStats != null) {
                     msg.put("search_stats", lastSearchStats);
                 }
@@ -139,6 +160,174 @@ public final class RoomManager {
             if (dead != null) set.removeAll(dead);
         }
 
+        // ------------------------------------------------------------------ Championship Draft Flow
+
+        /**
+         * Handles a human seat's BP submission (P1, B1, P2, P3).
+         */
+        public String handleDraftSubmit(int seat, List<String> heroIds) {
+            lock.lock();
+            try {
+                if (!championship || draft == null) return "Not a championship room.";
+                if (!"DRAFT".equals(phase)) return "Room is not in DRAFT phase.";
+                if (seat != 0 && seat != 1) return "Spectators cannot draft.";
+                if (bots.containsKey(seat)) return "Bot controls this seat.";
+
+                String err = draft.submit(seat, heroIds);
+                if (err != null) return err;
+
+                // If opponent is a Championship Bot and hasn't submitted this step yet, let it submit now
+                int opp = 1 - seat;
+                if (draft.getStep().isDraftActionStep() && champBots.containsKey(opp) && !draft.hasSubmitted(opp)) {
+                    submitBotDraftLocked(opp);
+                }
+
+                checkDraftCompletedLocked();
+                broadcastRoomState();
+                return null;
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        /**
+         * Ensures a vs_bot AI pre-submits its hidden choice or starts the paced Bot vs Bot BP showcase.
+         */
+        public void startBotDraftIfNeeded() {
+            lock.lock();
+            try {
+                if (!championship || draft == null || !"DRAFT".equals(phase)) return;
+                if ("bot_vs_bot".equals(mode)) {
+                    Thread t = bvbDraftThread;
+                    if (t != null && t.isAlive()) return;
+                    int epoch = this.matchEpoch;
+                    bvbDraftThread = Thread.ofVirtual().name("bvb-draft-" + roomId).start(() -> runBotVsBotDraftLoop(epoch));
+                } else if ("vs_bot".equals(mode)) {
+                    if (draft.getStep().isDraftActionStep() && champBots.containsKey(1) && !draft.hasSubmitted(1)) {
+                        submitBotDraftLocked(1);
+                        broadcastRoomState();
+                    }
+                }
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        private void runBotVsBotDraftLoop(int epoch) {
+            try {
+                Thread.sleep(1100L);
+                while (this.matchEpoch == epoch) {
+                    lock.lock();
+                    boolean shouldContinue;
+                    try {
+                        if (this.matchEpoch != epoch || !"DRAFT".equals(phase) || draft == null) return;
+                        if (!draft.getStep().isDraftActionStep()) {
+                            checkDraftCompletedLocked();
+                            broadcastRoomState();
+                            return;
+                        }
+                        if (champBots.containsKey(0) && !draft.hasSubmitted(0)) {
+                            submitBotDraftLocked(0);
+                        }
+                        if (champBots.containsKey(1) && !draft.hasSubmitted(1)) {
+                            submitBotDraftLocked(1);
+                        }
+                        boolean finishedDraft = checkDraftCompletedLocked();
+                        broadcastRoomState();
+                        shouldContinue = !finishedDraft && "DRAFT".equals(phase);
+                    } finally {
+                        lock.unlock();
+                    }
+                    if (!shouldContinue) break;
+                    Thread.sleep(1650L);
+                }
+                // After draft completes in bot_vs_bot, pause briefly to display final rosters then start combat
+                Thread.sleep(1600L);
+                if (this.matchEpoch == epoch && "SETUP".equals(this.phase)) {
+                    startCombatIfReady();
+                }
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                System.err.println("[Room " + roomId + "] BvB draft loop error: " + e.getMessage());
+            }
+        }
+
+        private void submitBotDraftLocked(int seat) {
+            ChampionshipBot bot = champBots.get(seat);
+            if (bot == null || draft == null || !draft.getStep().isDraftActionStep()) return;
+            long seed = ThreadLocalRandom.current().nextLong();
+            DraftState.DraftSnapshot snap = draft.snapshotFor(seat);
+            List<String> picks = ChampionshipTimeoutExecutor.chooseDraftWithTimeout(
+                    bot, snap, seat, seed, ChampionshipBot.CHAMPIONSHIP_TIMEOUT_MS);
+            draft.submit(seat, picks);
+        }
+
+        private boolean checkDraftCompletedLocked() {
+            if (draft == null) return false;
+            if (draft.getStep() == DraftState.Step.LOADOUT) {
+                phase = "SETUP";
+                long seed = ThreadLocalRandom.current().nextLong();
+                for (int s = 0; s < 2; s++) {
+                    List<String> picked = draft.getPicks(s);
+                    ChampionshipBot cb = champBots.get(s);
+                    if (cb != null) {
+                        teamConfigs[s] = cb.buildLoadout(picked, draft.snapshotFor(s), s, seed + s * 31L);
+                        ready[s] = true;
+                    } else {
+                        // Pre-populate human player's Setup screen with their 4 drafted heroes & smart defaults
+                        teamConfigs[s] = buildDefaultLoadoutForDraftedHeroes(picked, playerNames[s] + " G" + draft.getSeriesGame());
+                        ready[s] = false;
+                    }
+                }
+                return true;
+            }
+            // If vs_bot and still in a draft action step, have the bot lock in its hidden pick for the new step
+            if ("vs_bot".equals(mode) && draft.getStep().isDraftActionStep()
+                    && champBots.containsKey(1) && !draft.hasSubmitted(1)) {
+                submitBotDraftLocked(1);
+            }
+            return false;
+        }
+
+        private static TeamConfig buildDefaultLoadoutForDraftedHeroes(List<String> pickedHeroes, String teamName) {
+            ChampionshipBot helper = ChampionshipRegistry.create("champ_b_counter", teamName, 42L);
+            try {
+                DraftState.DraftSnapshot dummy = new DraftState.DraftSnapshot(
+                        1, new int[]{0, 0}, DraftState.Step.LOADOUT,
+                        pickedHeroes, List.of(), List.of(), List.of(), List.of(), List.of(), GameData.get().heroOrder
+                );
+                TeamConfig cfg = helper.buildLoadout(pickedHeroes, dummy, 0, 42L);
+                return new TeamConfig(teamName, cfg.heroes);
+            } finally {
+                helper.close();
+            }
+        }
+
+        public void advanceNextGame() {
+            lock.lock();
+            try {
+                if (!championship || draft == null) return;
+                if (!"GAME_OVER".equals(phase)) return;
+                if (!draft.startNextGame()) return;
+
+                matchEpoch++;
+                Thread t = botLoopThread;
+                if (t != null && t.isAlive()) t.interrupt();
+                engine = null;
+                paused = false;
+                ready[0] = false;
+                ready[1] = false;
+                phase = "DRAFT";
+                broadcastRoomState();
+                startBotDraftIfNeeded();
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        // ------------------------------------------------------------------ Combat Flow
+
         public void startCombatIfReady() {
             lock.lock();
             try {
@@ -149,6 +338,9 @@ public final class RoomManager {
                 long seed = ThreadLocalRandom.current().nextInt(1, Integer.MAX_VALUE);
                 this.engine = new ArenaEngine(teamConfigs[0], teamConfigs[1], seed, 40);
                 this.phase = "COMBAT";
+                if (championship && draft != null) {
+                    draft.enterCombat();
+                }
                 this.matchEpoch++;
                 List<Map<String, Object>> initEvs = new ArrayList<>();
                 for (CombatEvent e : engine.consumeInitEvents()) initEvs.add(e.toMap());
@@ -171,6 +363,7 @@ public final class RoomManager {
         }
 
         private void runBotLoop(int epoch) {
+            SplittableRandom timeoutRng = new SplittableRandom(System.nanoTime() ^ roomId.hashCode());
             try {
                 ArenaEngine eng0 = this.engine;
                 if (eng0 != null && eng0.state.turnCount == 0) {
@@ -189,6 +382,7 @@ public final class RoomManager {
                     long delayMs = (long) (Math.max(0.25, botDelaySec) * 1000.0);
                     Thread.sleep(delayMs);
 
+                    boolean scheduleAutoNextGame = false;
                     lock.lock();
                     try {
                         if (this.matchEpoch != epoch || this.engine == null || this.engine.state.finished) return;
@@ -196,32 +390,84 @@ public final class RoomManager {
                         Bot bot = bots.get(curActive);
                         if (bot == null) return;
                         Observation obs = this.engine.getObservation(curActive);
-                        Action action = bot.chooseAction(obs, this.engine);
+
+                        Action action;
+                        boolean timedOut = false;
+                        String timeoutNote = null;
+                        double elapsedMs = 0.0;
+
+                        if (championship) {
+                            // Championship mode: strict 0.6s wall-clock timeout -> random hero PASS
+                            ChampionshipTimeoutExecutor.TimedActionResult res =
+                                    ChampionshipTimeoutExecutor.chooseActionWithTimeout(
+                                            bot, obs, this.engine, ChampionshipBot.CHAMPIONSHIP_TIMEOUT_MS, timeoutRng);
+                            action = res.action();
+                            timedOut = res.timedOut();
+                            timeoutNote = res.timeoutNote();
+                            elapsedMs = res.elapsedMs();
+                        } else {
+                            action = bot.chooseAction(obs, this.engine);
+                        }
+
                         Map<String, Object> stats = bot.getLastSearchStats();
-                        if (stats != null) {
-                            Map<String, Object> enriched = new LinkedHashMap<>(stats);
+                        if (stats != null || timedOut) {
+                            Map<String, Object> enriched = stats != null ? new LinkedHashMap<>(stats) : new LinkedHashMap<>();
                             enriched.put("team", curActive);
                             enriched.put("round", this.engine.state.roundNum);
                             enriched.put("turn", this.engine.state.turnCount + 1);
+                            if (championship) {
+                                enriched.put("elapsed_ms", Math.rint(elapsedMs * 10.0) / 10.0);
+                                enriched.put("budget_ms", ChampionshipBot.CHAMPIONSHIP_TIMEOUT_MS);
+                                enriched.put("timed_out", timedOut);
+                                if (timeoutNote != null) enriched.put("timeout_note", timeoutNote);
+                            }
                             this.lastSearchStats = enriched;
                         } else {
                             this.lastSearchStats = null;
                         }
+
                         List<CombatEvent> evs = this.engine.step(action);
                         List<Map<String, Object>> evMaps = new ArrayList<>(evs.size());
                         for (CombatEvent e : evs) evMaps.add(e.toMap());
+                        if (timedOut) {
+                            evMaps.add(0, Map.of(
+                                    "type", "BOT_TIMEOUT",
+                                    "data", Map.of("team", curActive, "actor_uid", action.actorUid != null ? action.actorUid : "", "note", timeoutNote != null ? timeoutNote : "超时跳过")
+                            ));
+                        }
                         if (this.engine.state.finished) {
-                            this.phase = "FINISHED";
+                            onCombatFinishedLocked();
+                            if (championship && "bot_vs_bot".equals(mode) && "GAME_OVER".equals(this.phase)) {
+                                scheduleAutoNextGame = true;
+                            }
                         }
                         broadcastCombatUpdate(evMaps);
                     } finally {
                         lock.unlock();
+                    }
+
+                    if (scheduleAutoNextGame) {
+                        Thread.sleep(7500L);
+                        if (this.matchEpoch == epoch && "GAME_OVER".equals(this.phase)) {
+                            advanceNextGame();
+                        }
+                        return;
                     }
                 }
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             } catch (Exception e) {
                 System.err.println("[Room " + roomId + "] Bot loop error: " + e.getMessage());
+            }
+        }
+
+        private void onCombatFinishedLocked() {
+            if (championship && draft != null && engine != null) {
+                int winner = engine.state.winner != null ? engine.state.winner : 0;
+                draft.recordGameResult(winner, engine.state.winReason, engine.state.roundNum);
+                this.phase = (draft.getSeriesWinner() == null) ? "GAME_OVER" : "FINISHED";
+            } else {
+                this.phase = "FINISHED";
             }
         }
 
@@ -238,7 +484,7 @@ public final class RoomManager {
                     engine.state.finished = true;
                     engine.state.winner = winner;
                     engine.state.winReason = "surrender";
-                    phase = "FINISHED";
+                    onCombatFinishedLocked();
                     List<Map<String, Object>> evs = List.of(
                             Map.of("type", "SURRENDER", "data", Map.of("team", seat, "winner", winner)),
                             Map.of("type", "MATCH_END", "data", Map.of("winner", winner, "reason", "surrender", "round", engine.state.roundNum))
@@ -258,7 +504,7 @@ public final class RoomManager {
                 }
 
                 if (engine.state.finished) {
-                    phase = "FINISHED";
+                    onCombatFinishedLocked();
                 }
                 broadcastCombatUpdate(evMaps);
                 scheduleBotTurnLocked();
@@ -274,9 +520,22 @@ public final class RoomManager {
                 matchEpoch++;
                 Thread t = botLoopThread;
                 if (t != null && t.isAlive()) t.interrupt();
+                Thread dt = bvbDraftThread;
+                if (dt != null && dt.isAlive()) dt.interrupt();
                 engine = null;
-                phase = "SETUP";
                 paused = false;
+
+                if (championship && draft != null) {
+                    draft.resetSeries();
+                    phase = "DRAFT";
+                    ready[0] = false;
+                    ready[1] = false;
+                    broadcastRoomState();
+                    startBotDraftIfNeeded();
+                    return;
+                }
+
+                phase = "SETUP";
                 ready[0] = bots.containsKey(0);
                 ready[1] = bots.containsKey(1);
                 broadcastRoomState();
@@ -295,16 +554,24 @@ public final class RoomManager {
 
     public Room createRoom(String mode, String arenaTier,
                            String bot0Type, String bot1Type, String bot0Preset, String bot1Preset) {
-        return createRoom(mode, arenaTier, bot0Type, bot1Type, bot0Preset, bot1Preset, null, null, null, null);
+        return createRoom(mode, false, arenaTier, bot0Type, bot1Type, bot0Preset, bot1Preset, null, null, null, null);
     }
 
     public Room createRoom(String mode, String arenaTier,
                            String bot0Type, String bot1Type, String bot0Preset, String bot1Preset,
                            String bot0Class, String bot1Class) {
-        return createRoom(mode, arenaTier, bot0Type, bot1Type, bot0Preset, bot1Preset, bot0Class, bot1Class, null, null);
+        return createRoom(mode, false, arenaTier, bot0Type, bot1Type, bot0Preset, bot1Preset, bot0Class, bot1Class, null, null);
     }
 
     public Room createRoom(String mode, String arenaTier,
+                           String bot0Type, String bot1Type, String bot0Preset, String bot1Preset,
+                           String bot0Class, String bot1Class,
+                           Double bot0Budget, Double bot1Budget) {
+        return createRoom(mode, false, arenaTier, bot0Type, bot1Type, bot0Preset, bot1Preset,
+                bot0Class, bot1Class, bot0Budget, bot1Budget);
+    }
+
+    public Room createRoom(String mode, boolean championship, String arenaTier,
                            String bot0Type, String bot1Type, String bot0Preset, String bot1Preset,
                            String bot0Class, String bot1Class,
                            Double bot0Budget, Double bot1Budget) {
@@ -312,9 +579,40 @@ public final class RoomManager {
         while (rooms.containsKey(rid)) rid = genRoomId();
 
         List<PresetDef> presets = GameData.get().getPresets();
-        Room room = new Room(rid, mode, arenaTier, bot0Type, bot1Type, bot0Preset, bot1Preset);
+        Room room = new Room(rid, mode, championship, arenaTier, bot0Type, bot1Type, bot0Preset, bot1Preset);
         room.teamConfigs[0] = presets.get(0).team.copy();
         room.teamConfigs[1] = presets.get(1 % presets.size()).team.copy();
+
+        if (championship) {
+            if ("vs_bot".equals(mode)) {
+                String botKey = (bot1Class != null && !bot1Class.isBlank()) ? bot1Class : bot1Type;
+                ChampionshipBot cb = ChampionshipRegistry.create(botKey, null, null);
+                room.bots.put(1, cb);
+                room.champBots.put(1, cb);
+                room.playerNames[0] = "挑战者 (Player 1)";
+                room.playerNames[1] = cb.getName();
+                room.ready[0] = false;
+                room.ready[1] = false;
+            } else if ("bot_vs_bot".equals(mode)) {
+                String k0 = (bot0Class != null && !bot0Class.isBlank()) ? bot0Class : bot0Type;
+                String k1 = (bot1Class != null && !bot1Class.isBlank()) ? bot1Class : bot1Type;
+                ChampionshipBot b0 = ChampionshipRegistry.create(k0, null, null);
+                ChampionshipBot b1 = ChampionshipRegistry.create(k1, null, null);
+                room.bots.put(0, b0);
+                room.bots.put(1, b1);
+                room.champBots.put(0, b0);
+                room.champBots.put(1, b1);
+                room.playerNames[0] = "P1 · " + b0.getName();
+                room.playerNames[1] = "P2 · " + b1.getName();
+                room.ready[0] = false;
+                room.ready[1] = false;
+            } else {
+                room.playerNames[0] = "Player 1";
+                room.playerNames[1] = "Player 2";
+            }
+            rooms.put(rid, room);
+            return room;
+        }
 
         if ("vs_bot".equals(mode)) {
             Bot bot = BotRegistry.create(bot1Type, null, bot1Preset, null, bot1Budget, bot1Class);

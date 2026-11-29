@@ -4,8 +4,12 @@
  * calculations execute authoritatively in the pure Java 26 backend engine.
  */
 import { CircusAudio } from "./audio.js?v=5";
-import { ArenaRenderer } from "./renderer.js?v=33";
+import { ArenaRenderer } from "./renderer.js?v=34";
 import { CircusTownScene } from "./town_scene.js?v=19";
+import { createChampionshipController } from "./championship.js?v=3";
+import { DraftStageRenderer, PartyBenchRenderer } from "./stage_renderer.js?v=4";
+
+let champCtrl = null;
 
 const appState = {
   lang: "zh",
@@ -13,6 +17,8 @@ const appState = {
   audio: new CircusAudio(),
   renderer: null,
   townScene: null,
+  draftStage: null,
+  partyBench: null,
 
   // Active room / connection state
   ws: null,
@@ -27,6 +33,7 @@ const appState = {
   // Team builder state (index 0 = Rank 1 Front .. index 3 = Rank 4 Back)
   draftTeam: null,
   editingSlot: 0,
+  inspectedSkillId: null,
 
   // Combat UI selection state
   selectedActorUid: null,
@@ -75,6 +82,8 @@ function showView(viewId) {
   $("btn-lobby").classList.toggle("hidden", viewId === "view-town");
   if (viewId === "view-combat") fitCombatHud();
   if (appState.townScene) appState.townScene.setActive(viewId === "view-town");
+  if (appState.draftStage) appState.draftStage.setActive(viewId === "view-draft");
+  if (appState.partyBench) appState.partyBench.setActive(viewId === "view-setup");
   if (appState.renderer) appState.renderer.setActive(viewId === "view-combat");
   if (viewId === "view-town") appState.audio.stopArenaMusic();
 }
@@ -117,6 +126,30 @@ async function init() {
   appState.townScene.setVfxSettings(appState.renderer.getVfxSettings());
   syncVfxControlsUi();
 
+  appState.draftStage = new DraftStageRenderer($("draft-stage-canvas"), appState.renderer.spineCache);
+  appState.draftStage.setHeroNameFn(heroName);
+
+  appState.partyBench = new PartyBenchRenderer($("party-bench-canvas"), appState.renderer.spineCache);
+  appState.partyBench.setCallbacks({
+    heroNameFn: heroName,
+    onSelect: (slotIdx) => {
+      appState.editingSlot = slotIdx;
+      renderTeamBuilder();
+      appState.audio.playUiClick();
+    },
+    onSwap: (fromIdx, toIdx) => {
+      if (!appState.draftTeam?.heroes) return;
+      const hs = appState.draftTeam.heroes;
+      const tmp = hs[fromIdx];
+      hs[fromIdx] = hs[toIdx];
+      hs[toIdx] = tmp;
+      appState.editingSlot = toIdx;
+      syncDraftToServer();
+      renderTeamBuilder();
+      appState.audio.playLockIn();
+    },
+  });
+
   const unlockOnce = () => {
     appState.audio.unlock();
     window.removeEventListener("pointerdown", unlockOnce);
@@ -128,6 +161,20 @@ async function init() {
   populateTeamBotSelects();
   populateSingleMatchBotClassSelects();
   populateTournamentTeamPicker();
+  champCtrl = createChampionshipController({
+    $,
+    appState,
+    heroName,
+    showView,
+    connectRoom,
+    closeAllBuildingModals,
+    openBuildingModal,
+    populateTournamentTeamPicker,
+    updateTournamentSelectionSummary,
+    draftStage: appState.draftStage,
+  });
+  champCtrl.populateChampionshipSelects();
+  champCtrl.bindChampionshipEvents();
   bindEvents();
   refreshReplays();
   fitCombatHud();
@@ -706,15 +753,26 @@ function bindEvents() {
         : null;
       const autoOpen = Boolean($("lab-open-report")?.checked);
 
-      const payload = {
-        bots: selectedSpecs,
-        matches,
-        workers,
-        seed,
-        max_rounds: maxRounds,
-        replays,
-      };
-      if (stepBudget !== null) payload.step_budget = stepBudget;
+      const isChampLab = champCtrl?.state?.labMode === "championship";
+      const payload = isChampLab
+        ? {
+            championship: true,
+            bots: getSelectedTournamentTeams(),
+            matches,
+            workers,
+            seed,
+            max_rounds: maxRounds,
+            replays,
+          }
+        : {
+            bots: selectedSpecs,
+            matches,
+            workers,
+            seed,
+            max_rounds: maxRounds,
+            replays,
+          };
+      if (!isChampLab && stepBudget !== null) payload.step_budget = stepBudget;
 
       const startRes = await fetch("/api/tournament/start", {
         method: "POST",
@@ -816,6 +874,13 @@ function bindEvents() {
   }
 
   $("trinket-search").addEventListener("input", () => renderTrinketPicker());
+  $("trinket-picker")?.addEventListener("wheel", (e) => {
+    const el = $("trinket-picker");
+    if (el && el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      el.scrollLeft += e.deltaY * 1.1;
+      e.preventDefault();
+    }
+  }, { passive: false });
 
   $("btn-lock-in").addEventListener("click", () => {
     if (!appState.ws || appState.ws.readyState !== 1) return;
@@ -989,6 +1054,7 @@ function leaveRoom() {
   $("room-badge").classList.add("hidden");
   $("results-modal").classList.add("hidden");
   $("spectate-bar").classList.add("hidden");
+  $("champ-series-bar")?.classList.add("hidden");
 }
 
 function connectRoom(roomId, seatQuery = "auto") {
@@ -1012,9 +1078,22 @@ function connectRoom(roomId, seatQuery = "auto") {
       return;
     }
     if (msg.type === "ROOM_STATE") {
-      appState.seat = msg.seat;
-      appState.roomInfo = msg.room;
-      onRoomStateUpdate();
+      const applyRoom = () => {
+        if (appState.ws !== ws) return;
+        appState.seat = msg.seat;
+        appState.roomInfo = msg.room;
+        onRoomStateUpdate();
+      };
+      // Never interrupt ongoing combat playback animations (e.g. Bot vs Bot auto-advancing to Game 2 BP)!
+      if ($("view-combat")?.classList.contains("active") && msg.room?.phase === "DRAFT") {
+        playback = playback.then(async () => {
+          if (appState.ws !== ws) return;
+          await new Promise((r) => setTimeout(r, 1800));
+          applyRoom();
+        });
+      } else {
+        applyRoom();
+      }
     } else if (msg.type === "COMBAT_UPDATE") {
       appState.seat = msg.seat;
       appState.roomInfo = msg.room;
@@ -1043,6 +1122,9 @@ function updateSearchConsole(stats) {
   const budgetRow = (stats.step_budget && stats.step_budget > 0)
     ? `<div class="bsc-row"><span class="bsc-label">步数预算 / 耗时</span><span class="bsc-val">${stats.step_budget.toLocaleString()} 步${stats.step_cost > 1 ? ` (神经${stats.step_cost}x)` : ""} · ${stats.elapsed_ms ?? 0} ms</span></div>`
     : `<div class="bsc-row"><span class="bsc-label">耗时 / 预算</span><span class="bsc-val">${stats.elapsed_ms ?? 0} ms / ${stats.budget_ms ?? 0} ms</span></div>`;
+  const timeoutRow = stats.timed_out
+    ? `<div class="bsc-row"><span class="bsc-label">⏱ 超时惩罚</span><span class="bsc-val" style="color:#ff5a5a">${stats.timeout_note || "超时，随机角色跳过回合"}</span></div>`
+    : "";
   body.innerHTML = `
     <div class="bsc-row"><span class="bsc-label">行动方</span><span class="bsc-val gold">${teamTag ? `[${teamTag}] ` : ""}${stats.bot_name || "Bot"} (${stats.bot_class || ""})</span></div>
     <div class="bsc-row"><span class="bsc-label">回合 / 步</span><span class="bsc-val">R${stats.round ?? "?"} · T${stats.turn ?? "?"}</span></div>
@@ -1050,6 +1132,7 @@ function updateSearchConsole(stats) {
     <div class="bsc-row"><span class="bsc-label">展开步数</span><span class="bsc-val">${(stats.nodes ?? 0).toLocaleString()} (${npsText}/s)</span></div>
     <div class="bsc-row"><span class="bsc-label">置换表命中</span><span class="bsc-val">${(stats.tt_hits ?? 0).toLocaleString()}</span></div>
     ${budgetRow}
+    ${timeoutRow}
     <div class="bsc-row"><span class="bsc-label">最优估值</span><span class="bsc-val good">${stats.best_score ?? 0}</span></div>
     <div class="bsc-row"><span class="bsc-label">决策动作</span><span class="bsc-val gold">${actText}</span></div>
   `;
@@ -1063,14 +1146,40 @@ function onRoomStateUpdate() {
   appState.renderer.loadArenaBackground(room.arena_tier);
   $("arena-tier-select").value = room.arena_tier;
 
+  if (room.championship && room.phase === "DRAFT") {
+    appState.draftTeam = null;
+    appState.renderer?.resetPlayback();
+    $("results-modal").classList.add("hidden");
+    champCtrl?.renderDraftView();
+    return;
+  }
+
+  champCtrl?.updateSeriesBar();
+
   if (room.phase === "SETUP" && appState.seat >= 0) {
     const serverTeam = appState.seat === 0 ? room.p0_team : room.p1_team;
     if (!appState.draftTeam) {
       appState.draftTeam = structuredClone(serverTeam || appState.bootstrap.presets[0].team);
     }
-    showView("view-setup");
-    renderTeamBuilder();
-    updateConnectionCard();
+    const enterSetup = (fromCurtains = false) => {
+      appState.renderer?.resetPlayback();
+      if (fromCurtains) appState.partyBench?.enterFromCurtains();
+      showView("view-setup");
+      renderTeamBuilder();
+      updateConnectionCard();
+      champCtrl?.updateSeriesBar();
+    };
+    if (room.championship && $("view-draft")?.classList.contains("active") && appState.draftStage) {
+      // Reveal both sides' final P3 picks clearly on the BP stage and hold 2.6s before closing curtains!
+      champCtrl?.renderDraftView();
+      const titleEl = $("draft-step-title");
+      const subEl = $("draft-step-sub");
+      if (titleEl) titleEl.textContent = appState.lang === "zh" ? "⚔ 双方阵容已确立！" : "⚔ Lineups Locked!";
+      if (subEl) subEl.textContent = appState.lang === "zh" ? "展示最终 P3 选择，即将拉开备战席..." : "Revealing final P3 picks before entering Setup...";
+      appState.draftStage.playTransitionToBench(() => enterSetup(true), 2.6);
+    } else {
+      enterSetup(false);
+    }
   } else if (room.mode === "bot_vs_bot") {
     showView("view-combat");
     $("spectate-bar").classList.remove("hidden");
@@ -1117,25 +1226,47 @@ function renderTeamBuilder() {
   if (!team) return;
   const cur = team.heroes[appState.editingSlot];
 
-  // 1. Top 18-Hero Horizontal Strip (forbid selecting duplicate hero classes!)
+  // 1. Top 18-Hero Horizontal Strip (in Championship SETUP, hide it completely since all 4 heroes are on the bench!)
+  const isChampSetup = Boolean(appState.roomInfo?.championship);
+  const topRosterBox = document.querySelector(".setup-top-roster");
+  if (topRosterBox) topRosterBox.classList.toggle("hidden", isChampSetup);
+  const presetsBox = document.querySelector(".setup-presets-box");
+  if (presetsBox) presetsBox.classList.toggle("hidden", isChampSetup);
+
   const takenByOther = new Set(
     team.heroes.filter((_, idx) => idx !== appState.editingSlot).map((h) => h.hero_id)
   );
+  const draftedOrder = isChampSetup ? team.heroes.map((h) => h.hero_id) : appState.bootstrap.hero_order;
   const stripEl = $("hero-roster-strip");
   stripEl.innerHTML = "";
-  for (const hid of appState.bootstrap.hero_order) {
-    const isTaken = takenByOther.has(hid);
+  for (const hid of draftedOrder) {
+    const isTaken = !isChampSetup && takenByOther.has(hid);
+    const otherIdx = isChampSetup ? team.heroes.findIndex((h, i) => i !== appState.editingSlot && h.hero_id === hid) : -1;
     const tile = document.createElement("div");
     tile.className = "roster-tile" + (hid === cur.hero_id ? " active" : "") + (isTaken ? " taken" : "");
-    tile.title = isTaken
-      ? (appState.lang === "zh" ? "该职业已在阵容中，禁止重复职业" : "Class already in party (no duplicate classes)")
-      : heroName(hid);
+    tile.title = isChampSetup
+      ? (otherIdx >= 0 ? `点击与当前站位 ${appState.editingSlot + 1} 交换位置` : "当前编辑英雄")
+      : isTaken
+        ? (appState.lang === "zh" ? "该职业已在阵容中，禁止重复职业" : "Class already in party (no duplicate classes)")
+        : heroName(hid);
     tile.innerHTML = `
       <img src="/api/portrait/${hid}/A" />
       ${isTaken ? `<div class="taken-tag">${appState.lang === "zh" ? "已选" : "USED"}</div>` : ""}
+      ${isChampSetup && otherIdx >= 0 ? `<div class="taken-tag" style="background:rgba(200,155,60,0.85);color:#111">换位</div>` : ""}
       <span>${heroName(hid)}</span>
     `;
     tile.addEventListener("click", () => {
+      if (isChampSetup) {
+        if (otherIdx >= 0) {
+          const tmp = team.heroes[appState.editingSlot];
+          team.heroes[appState.editingSlot] = team.heroes[otherIdx];
+          team.heroes[otherIdx] = tmp;
+          syncDraftToServer();
+          renderTeamBuilder();
+          appState.audio.playUiClick();
+        }
+        return;
+      }
       if (isTaken) {
         $("ready-status").textContent =
           appState.lang === "zh" ? "⚠ 竞技场规则：禁止选择重复职业！" : "⚠ Duplicate hero classes are not allowed!";
@@ -1156,84 +1287,131 @@ function renderTeamBuilder() {
     stripEl.appendChild(tile);
   }
 
-  // 2. 4 Party Formation Slots (Rank 4 Back -> Rank 1 Front)
-  const slotsEl = $("party-slots");
-  slotsEl.innerHTML = "";
-  for (const idx of [3, 2, 1, 0]) {
-    const h = team.heroes[idx];
-    const div = document.createElement("div");
-    div.className = "party-slot" + (idx === appState.editingSlot ? " selected" : "");
-    const iconsHtml = h.skills
-      .slice(0, 4)
-      .map((sid) => {
-        const sd = skillDef(h.hero_id, sid);
-        return sd ? `<img src="/api/skill_icon/${h.hero_id}/${sd.icon}" />` : "";
-      })
-      .join("");
-    div.innerHTML = `
-      <img class="slot-port" src="/api/portrait/${h.hero_id}/${h.variant}" />
-      <div class="slot-info">
-        <div class="slot-rank">${appState.lang === "zh" ? `站位 ${idx + 1}` : `RANK ${idx + 1}`} ${idx === 0 ? "(前排)" : idx === 3 ? "(后排)" : ""}</div>
-        <div class="slot-name">${heroName(h.hero_id)}</div>
-        <div class="slot-mini-icons">${iconsHtml}</div>
-      </div>
-    `;
-    div.addEventListener("click", () => {
-      appState.editingSlot = idx;
-      renderTeamBuilder();
-      appState.audio.playUiClick();
-    });
-    slotsEl.appendChild(div);
-  }
+  // 2. Authentic Single-Backdrop Spine Bench (party_setup/background.png + Feathered Guild Mural)
+  appState.partyBench?.updateParty(team.heroes, appState.editingSlot);
 
-  // 3. Character Sheet Details
+  // 3. Full Character Panel (Right Sidebar)
   const hdef = appState.bootstrap.heroes[cur.hero_id];
+  const shfpPort = $("shfp-portrait");
+  if (shfpPort) shfpPort.src = `/api/portrait/${cur.hero_id}/${cur.variant || "A"}`;
   $("sheet-hero-title").textContent = `${heroName(cur.hero_id)} · ${appState.lang === "zh" ? `站位 ${appState.editingSlot + 1}` : `Rank ${appState.editingSlot + 1}`}`;
   $("sheet-hero-stats").innerHTML = `
-    <span>HP <b>${hdef.max_hp}</b></span>
-    <span>DMG <b>${hdef.dmg_min}-${hdef.dmg_max}</b></span>
-    <span>DODGE <b>${hdef.dodge}</b></span>
-    <span>PROT <b>${Math.round(hdef.prot * 100)}%</b></span>
-    <span>CRIT <b>${hdef.crit}%</b></span>
-    <span>DBR <b>${hdef.deathblow_res}%</b></span>
-    <span>STUN/BLD/BLT <b>${hdef.stun_res}/${hdef.bleed_res}/${hdef.blight_res}</b></span>
+    <div class="shfp-stat"><span>生命 HP</span><b>${hdef.max_hp}</b></div>
+    <div class="shfp-stat"><span>伤害 DMG</span><b>${hdef.dmg_min}-${hdef.dmg_max}</b></div>
+    <div class="shfp-stat"><span>闪避 DODGE</span><b>${hdef.dodge}</b></div>
+    <div class="shfp-stat"><span>护甲 PROT</span><b>${Math.round(hdef.prot * 100)}%</b></div>
+    <div class="shfp-stat"><span>暴击 CRIT</span><b>${hdef.crit}%</b></div>
+    <div class="shfp-stat"><span>移动 MOVE</span><b>+${hdef.move_forward}/-${hdef.move_backward}</b></div>
   `;
+  const resEl = $("sheet-hero-res");
+  if (resEl) {
+    resEl.innerHTML = `
+      <div class="shfp-res"><span>抗死门</span><b>${hdef.deathblow_res}%</b></div>
+      <div class="shfp-res"><span>眩晕</span><b>${hdef.stun_res}%</b></div>
+      <div class="shfp-res"><span>流血</span><b>${hdef.bleed_res}%</b></div>
+      <div class="shfp-res"><span>腐蚀</span><b>${hdef.blight_res}%</b></div>
+      <div class="shfp-res"><span>减益</span><b>${hdef.debuff_res}%</b></div>
+      <div class="shfp-res"><span>位移</span><b>${hdef.move_res}%</b></div>
+      <div class="shfp-res"><span>压力抗</span><b>${hdef.stress_res}%</b></div>
+    `;
+  }
 
   for (const btn of document.querySelectorAll(".skin-btn")) {
     btn.classList.toggle("active", btn.dataset.variant === cur.variant);
   }
 
+  // Championship Opponent Drafted Lineup Preview (without trinkets/skills)
+  const enemyBox = $("setup-enemy-draft-box");
+  const enemyList = $("setup-enemy-draft-list");
+  if (enemyBox && enemyList) {
+    const room = appState.roomInfo;
+    const draft = room?.draft;
+    if (room?.championship && draft) {
+      const oppPicks = appState.seat === 1 ? (draft.p0_picks || []) : (draft.p1_picks || []);
+      const tags = ["P1", "P2", "P3", "P3"];
+      enemyList.innerHTML = "";
+      oppPicks.forEach((hid, idx) => {
+        const chip = document.createElement("div");
+        chip.className = "sed-hero";
+        chip.innerHTML = `
+          <img src="/api/portrait/${hid}/${appState.seat === 1 ? "A" : "B"}" alt="" />
+          <div class="sed-name">${heroName(hid)}</div>
+          <span class="sed-tag">${tags[idx] || "P3"}</span>
+        `;
+        enemyList.appendChild(chip);
+      });
+      enemyBox.classList.toggle("hidden", oppPicks.length === 0);
+    } else {
+      enemyBox.classList.add("hidden");
+    }
+  }
+
+  // 4. Single-Row Skill Icon Strip + Click-to-Show Detail Bar
   const skillEl = $("skill-picker");
   skillEl.innerHTML = "";
   const isAbom = cur.hero_id === "abomination";
+  if (!hdef.skills.some((s) => s.id === appState.inspectedSkillId)) {
+    appState.inspectedSkillId = cur.skills[0] || hdef.skills[0]?.id || null;
+  }
+  const cntEl = $("skill-equipped-count");
+  if (cntEl) cntEl.textContent = isAbom ? "7 / 7 (全技能)" : `${cur.skills.length} / 4`;
+
+  const toggleEquipSkill = (s) => {
+    if (isAbom) return;
+    if (cur.skills.includes(s.id)) {
+      if (cur.skills.length > 1) cur.skills = cur.skills.filter((x) => x !== s.id);
+    } else {
+      if (cur.skills.length >= 4) cur.skills.shift();
+      cur.skills.push(s.id);
+    }
+    syncDraftToServer();
+    renderTeamBuilder();
+    appState.audio.playUiClick();
+  };
+
   for (const s of hdef.skills) {
     const equipped = isAbom || cur.skills.includes(s.id);
-    const row = document.createElement("div");
-    row.className = "skill-pick-row" + (equipped ? " equipped" : "");
-    const tCls = s.target_team === "enemy" ? "pip-t" : "pip-a";
-    row.innerHTML = `
-      <img src="/api/skill_icon/${cur.hero_id}/${s.icon}" />
-      <div class="skill-pick-meta">
-        <div class="skill-pick-title">
-          <span>${skillName(s)}</span>
-          <span class="pips">${formatPips(s.launch_ranks, "pip-l")} ▸ ${formatPips(s.target_ranks, tCls)}</span>
-        </div>
-        <div class="skill-pick-desc">${skillDesc(s)}</div>
-      </div>
+    const inspected = s.id === appState.inspectedSkillId;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "skill-icon-btn" + (equipped ? " equipped" : "") + (inspected ? " inspected" : "");
+    btn.title = `${skillName(s)} — 点击查看详情，双击快捷装卸`;
+    btn.innerHTML = `
+      <img src="/api/skill_icon/${cur.hero_id}/${s.icon}" alt="${skillName(s)}" />
+      ${equipped ? `<span class="sib-check">✓</span>` : ""}
     `;
-    row.addEventListener("click", () => {
-      if (isAbom) return;
-      if (cur.skills.includes(s.id)) {
-        if (cur.skills.length > 1) cur.skills = cur.skills.filter((x) => x !== s.id);
-      } else {
-        if (cur.skills.length >= 4) cur.skills.shift();
-        cur.skills.push(s.id);
-      }
-      syncDraftToServer();
+    btn.addEventListener("click", () => {
+      appState.inspectedSkillId = s.id;
       renderTeamBuilder();
       appState.audio.playUiClick();
     });
-    skillEl.appendChild(row);
+    btn.addEventListener("dblclick", () => toggleEquipSkill(s));
+    skillEl.appendChild(btn);
+  }
+
+  const detailEl = $("skill-detail-box");
+  if (detailEl) {
+    const activeSkill = hdef.skills.find((s) => s.id === appState.inspectedSkillId) || hdef.skills[0];
+    if (activeSkill) {
+      const equipped = isAbom || cur.skills.includes(activeSkill.id);
+      const tCls = activeSkill.target_team === "enemy" ? "pip-t" : "pip-a";
+      detailEl.innerHTML = `
+        <img class="sdb-icon" src="/api/skill_icon/${cur.hero_id}/${activeSkill.icon}" alt="" />
+        <div class="sdb-info">
+          <div class="sdb-head">
+            <span class="sdb-name">${skillName(activeSkill)}</span>
+            <span class="pips">${formatPips(activeSkill.launch_ranks, "pip-l")} ▸ ${formatPips(activeSkill.target_ranks, tCls)}</span>
+          </div>
+          <div class="sdb-desc">${skillDesc(activeSkill)}</div>
+        </div>
+        ${isAbom
+          ? `<span class="sdb-abom-note">咒缚者全技能</span>`
+          : `<button type="button" id="btn-toggle-skill-equip" class="${equipped ? "btn-iron" : "btn-crimson"} sdb-btn">${equipped ? "✓ 已装备 · 卸下" : "+ 装备技能"}</button>`}
+      `;
+      $("btn-toggle-skill-equip")?.addEventListener("click", () => toggleEquipSkill(activeSkill));
+    } else {
+      detailEl.innerHTML = "";
+    }
   }
 
   renderTrinketPicker();
@@ -1923,6 +2101,9 @@ function appendEventsToLog(events, obs) {
     } else if (ev.type === "HEART_ATTACK") {
       cls += " log-death";
       line = `☠ HEART ATTACK: ${unitLabel(d.unit_uid, obs)}!`;
+    } else if (ev.type === "BOT_TIMEOUT") {
+      cls += " log-death";
+      line = `⏱ BOT 超时 (0.6s)：${d.note || "随机角色跳过回合"}`;
     } else if (ev.type === "DEATHBLOW") {
       cls += " log-death";
       line = `☠ DEATHBLOW! ${unitLabel(d.unit_uid, obs)} (${d.cause})`;
@@ -1961,6 +2142,8 @@ function showResultsModal(obs) {
     <div>${appState.lang === "zh" ? "我方存活英雄" : "Your Survivors"}: <strong>${myAlive} / 4</strong></div>
     <div>${appState.lang === "zh" ? "敌方存活英雄" : "Enemy Survivors"}: <strong>${enAlive} / 4</strong></div>
   `;
+  champCtrl?.enhanceResultsModal(obs);
+  champCtrl?.updateSeriesBar();
   $("results-modal").classList.remove("hidden");
 }
 

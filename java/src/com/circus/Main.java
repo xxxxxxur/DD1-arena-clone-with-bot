@@ -1,5 +1,6 @@
 package com.circus;
 
+import com.circus.championship.ChampionshipSimulator;
 import com.circus.engine.Simulator;
 import com.circus.server.ArenaServer;
 
@@ -19,6 +20,7 @@ import java.util.*;
 public final class Main {
     public static void main(String[] args) throws Exception {
         boolean tournament = false;
+        boolean championship = false;
         String host = Config.DEFAULT_HOST;
         int port = Config.DEFAULT_PORT;
         String botsArg = "random,tactical,stress";
@@ -35,6 +37,7 @@ public final class Main {
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--tournament" -> tournament = true;
+                case "--championship" -> championship = true;
                 case "--host" -> { if (i + 1 < args.length) host = args[++i]; }
                 case "--port" -> { if (i + 1 < args.length) port = Integer.parseInt(args[++i]); }
                 case "--bots" -> { if (i + 1 < args.length) botsArg = args[++i]; }
@@ -59,6 +62,28 @@ public final class Main {
         }
 
         if (tournament) {
+            if (championship) {
+                List<String> cBots = new ArrayList<>();
+                if (!"random,tactical,stress".equals(botsArg)) {
+                    for (String raw : botsArg.split(",")) {
+                        if (!raw.isBlank()) cBots.add(raw.trim());
+                    }
+                }
+                System.out.println("=== Butcher's Circus BO3 Championship Tournament (0.6s Timeout) ===");
+                Simulator.TournamentReport report = ChampionshipSimulator.runChampionshipTournament(
+                        cBots, matches, workers, seed, maxRounds, replays, Config.REPLAY_DIR, Config.TOURNAMENT_DIR,
+                        (done, tot, el) -> System.out.printf("\rProgress: %d / %d (%.1fs)", done, tot, el)
+                );
+                System.out.println();
+                System.out.printf("Done in %.2fs | Total BO3 Series: %d | Report: %s%n",
+                        report.elapsedSec(), report.totalMatches(), report.reportFilePath());
+                for (var e : report.winrates().entrySet()) {
+                    System.out.printf("  %-36s ELO=%.1f  W=%s  L=%s  WR=%s%%  TO=%s%n",
+                            e.getKey(), e.getValue().get("elo"), e.getValue().get("wins"),
+                            e.getValue().get("losses"), e.getValue().get("winrate"), e.getValue().get("timeouts"));
+                }
+                return;
+            }
             runTournamentCli(botsArg, matches, workers, seed, maxRounds, replays, budget, host, port, openReport);
             return;
         }

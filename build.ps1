@@ -14,8 +14,15 @@ if (Test-Path $BotDir) {
         $SrcFiles += $CustomBots
     }
 }
+$ChampBotDir = Join-Path $Root "championship_bot"
+if (Test-Path $ChampBotDir) {
+    $ChampBots = @(Get-ChildItem -Path $ChampBotDir -Recurse -Filter "*.java" | ForEach-Object { $_.FullName })
+    if ($ChampBots.Count -gt 0) {
+        $SrcFiles += $ChampBots
+    }
+}
 
-Write-Host "Compiling $($SrcFiles.Count) Java source files (java/src + bot/)..."
+Write-Host "Compiling $($SrcFiles.Count) Java source files (java/src + bot/ + championship_bot/)..."
 javac --release 26 -encoding UTF-8 -d $OutDir $SrcFiles
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
