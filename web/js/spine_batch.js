@@ -100,6 +100,9 @@ const SHADOW_FILTER = {
   offset: new Float32Array([0.025, 0.012, 0.016]),
 };
 
+const VERTEX_SIZE = 10;
+const NO_STAIN = -2048;
+
 class SpineBatch {
   constructor(canvas, gl) {
     this.canvas = canvas;
@@ -115,19 +118,19 @@ class SpineBatch {
 
     const program = gl.createProgram();
     for (const [type, source] of [
-      [gl.VERTEX_SHADER, `attribute vec2 pos, uv;
+      [gl.VERTEX_SHADER, `attribute vec2 pos, uv, stainUV;
         attribute vec4 color;
         uniform vec4 bounds;
         uniform vec2 imageSize;
         varying vec2 tex;
         varying vec4 tint;
         varying vec2 localPos;
-        varying vec2 atlasPx;
+        varying vec2 stainPos;
         void main() {
           vec2 p = (pos - bounds.xy) / bounds.zw;
           gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
           tex = uv / imageSize;
-          atlasPx = uv;
+          stainPos = stainUV;
           tint = color;
           localPos = pos;
         }`],
@@ -147,7 +150,7 @@ class SpineBatch {
         varying vec2 tex;
         varying vec4 tint;
         varying vec2 localPos;
-        varying vec2 atlasPx;
+        varying vec2 stainPos;
 
         float bHash(vec2 p) {
           vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -185,17 +188,16 @@ class SpineBatch {
           vec3 rgb;
           if (useFilter > 0.5 || bloodAmount > 0.01 || deathsDoorPulse > 0.01 || rimStrength > 0.01) {
             rgb = (pixel.rgb / pixel.a) * tint.rgb;
-            if (bloodAmount > 0.01 && pixel.a > 0.25) {
-              // Continuous character-space (localPos) spray-painted bloodstain — flows seamlessly across
-              // torso, arms, head & cloak with ZERO atlas-UV rectangle truncation seams!
+            if (bloodAmount > 0.01 && pixel.a > 0.25 && stainPos.x > ${NO_STAIN / 2}.0) {
+              // Sample the untrimmed attachment, so the stain deforms with its artwork.
               float alphaGate = smoothstep(0.25, 0.85, pixel.a);
-              vec2 bp = localPos;
+              vec2 bp = stainPos;
               vec2 sp = bp * 0.011 + vec2(bloodSeed * 17.3, bloodSeed * 9.7);
               float nLarge = bNoise(sp) * 0.68 + bNoise(sp * 2.15 + 4.1) * 0.32;
               float nCluster = bNoise(bp * 0.052 + vec2(bloodSeed * 11.3, 3.7));
               float nFine = bNoise(bp * 0.11 + bloodSeed * 5.3);
 
-              // Multi-scale chunky spray-paint grain in continuous character space
+              // Multi-scale spray-paint grain in attachment space
               float grainFine = bNoise(bp * 0.19 + vec2(bloodSeed * 43.1, bloodSeed * 19.7));
               float grainMed  = bHash(floor(bp * 0.16) + vec2(bloodSeed * 13.7, bloodSeed * 29.3));
               float sprayDither = (grainFine - 0.5) * 0.26 + (grainMed - 0.5) * 0.16;
@@ -296,10 +298,10 @@ class SpineBatch {
 
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, this._vboCapacity, gl.DYNAMIC_DRAW);
-    for (const [name, size, offset] of [["pos", 2, 0], ["uv", 2, 8], ["color", 4, 16]]) {
+    for (const [name, size, offset] of [["pos", 2, 0], ["uv", 2, 8], ["color", 4, 16], ["stainUV", 2, 32]]) {
       const loc = gl.getAttribLocation(program, name);
       gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 32, offset);
+      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, VERTEX_SIZE * 4, offset);
     }
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.enable(gl.BLEND);
@@ -341,15 +343,17 @@ class SpineBatch {
       if (!geom) continue;
       const indices = quad ? QUAD : att.triangles;
       const idxLen = indices.length;
-      if (used + idxLen * 8 > verts.length) {
-        const larger = new Float32Array(Math.max(verts.length * 2, used + idxLen * 8));
+      const required = used + idxLen * VERTEX_SIZE;
+      if (required > verts.length) {
+        const larger = new Float32Array(Math.max(verts.length * 2, required));
         larger.set(verts);
         verts = this.vertices = larger;
       }
       const isAdd = slot.additive ? 1 : 0;
+      const canStain = !isAdd && !/^shadow(?:_|$)/.test(slot.data.name);
       if (numGroups === 0 || this._groupAdditive[numGroups - 1] !== isAdd) {
         if (numGroups >= this._groupFirst.length) this._growGroups(numGroups + 1);
-        this._groupFirst[numGroups] = used >> 3;
+        this._groupFirst[numGroups] = used / VERTEX_SIZE;
         this._groupCount[numGroups] = 0;
         this._groupAdditive[numGroups] = isAdd;
         numGroups++;
@@ -358,6 +362,7 @@ class SpineBatch {
 
       const worldXY = geom.worldXY;
       const texXY = geom.texXY;
+      const trimTop = (region.origH || region.h) - region.h - region.offsetY;
       const c0 = slot.color[0], c1 = slot.color[1], c2 = slot.color[2], c3 = slot.color[3];
       for (let k = 0; k < idxLen; k++) {
         const i = indices[k] << 1;
@@ -369,12 +374,17 @@ class SpineBatch {
         if (vy > bottom) bottom = vy;
         verts[used++] = vx;
         verts[used++] = vy;
-        verts[used++] = texXY[i];
-        verts[used++] = texXY[i + 1];
+        const tx = texXY[i], ty = texXY[i + 1];
+        verts[used++] = tx;
+        verts[used++] = ty;
         verts[used++] = c0;
         verts[used++] = c1;
         verts[used++] = c2;
         verts[used++] = c3;
+        // Undo atlas packing/rotation and restore the original trim offsets.
+        const u = tx - region.x, v = ty - region.y;
+        verts[used++] = canStain ? region.offsetX + (region.rotate ? region.w - v : u) : NO_STAIN;
+        verts[used++] = canStain ? trimTop + (region.rotate ? u : v) : NO_STAIN;
       }
     }
     if (!used) return true;

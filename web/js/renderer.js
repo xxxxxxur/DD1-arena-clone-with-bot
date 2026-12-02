@@ -8,8 +8,8 @@
  *  - Real persistent Spine fx/halo overhead loops (stun_loop, daze_loop, deaths_door, afflicted, heroic)
  *  - Toggleable Darkest Dungeon Combat Close-Up Spotlight Camera ("技能特写镜头")
  */
-import { SpineAssetCache } from "./spine21.js?v=19";
-import { createColorFilter } from "./spine_batch.js?v=19";
+import { SpineAssetCache } from "./spine21.js?v=20";
+import { createColorFilter } from "./spine_batch.js?v=20";
 import { createPostProcessor } from "./postprocess.js?v=10";
 import { createArena3DBackground } from "./arena_3d.js?v=3";
 
@@ -43,7 +43,7 @@ const FILTER_SHOCKWAVE_CRIT = {
 // 3-Tone Deathblow Impact-Frame Palette:
 // - Background & other characters: deep crimson RED
 // - Attacker: pure stark BLACK silhouette
-// - Victim, Attack/Hit FX & Particles: blazing pure WHITE
+// - Victim, Attack/Hit FX & impact highlights: blazing pure WHITE; Deathblow mist stays crimson
 const FILTER_DEATHBLOW_OTHER_RED = {
   matrix: new Float32Array([0.42, 0.03, 0.03, 0.28, 0.02, 0.02, 0.14, 0.01, 0.01]),
   offset: new Float32Array([0.16, 0.008, 0.010]),
@@ -641,6 +641,11 @@ export class ArenaRenderer {
     this._bloodLiquidWhite = makeLiquidDropSet("255, 255, 255", "220, 220, 230", "255, 255, 255");
 
     this._corpseSprayStamps = this._screenBloodStamps;
+    const bloodWipe = ctx.createLinearGradient(0, STAGE_H, STAGE_W, 0);
+    bloodWipe.addColorStop(0, "#1b0407");
+    bloodWipe.addColorStop(0.52, "#41090e");
+    bloodWipe.addColorStop(1, "#220407");
+    this._bloodWipeFill = bloodWipe;
 
     // Pre-bake soft irregular matte dust/ash flake sprites (looks like real gritty dust, NOT bright glowing dots!)
     const makeDustSprite = (rgb, seed) => {
@@ -877,7 +882,12 @@ export class ArenaRenderer {
     this._triggerCaSpike(0.16, 1.45);
   }
 
-  _triggerScreenBloodWipe() {
+  async _playScreenBloodWipe(onCovered) {
+    const playbackId = this.playbackId;
+    const speed = this.playbackSpeed;
+    const fadeIn = Math.max(0.09, 0.15 / speed);
+    const hold = 0.09;
+    const fadeOut = Math.max(0.30, 0.52 / speed);
     // Full-screen crimson blood splatter across the lens hiding the Hero -> Corpse swap!
     const splats = [];
     for (let i = 0; i < 20; i++) {
@@ -887,11 +897,20 @@ export class ArenaRenderer {
         size: 260 + Math.random() * 340,
         angle: Math.random() * Math.PI * 2,
         dripSpeed: 28 + Math.random() * 68,
-        stamp: i % this._bloodStamps.length,
+        stamp: i % this._screenBloodStamps.length,
         alpha: 0.82 + Math.random() * 0.18,
       });
     }
-    this.screenBloodWipe = { age: 0, life: 1.08, splats };
+    const wipe = { age: 0, fadeIn, hold, fadeOut, splats, covered: false };
+    this.screenBloodWipe = wipe;
+    await new Promise((resolve) => setTimeout(resolve, fadeIn * 1000));
+    if (playbackId !== this.playbackId) return;
+
+    // Commit at full opacity, even if a slow frame hasn't advanced the ramp yet.
+    wipe.age = fadeIn;
+    onCovered();
+    wipe.covered = true;
+    await new Promise((resolve) => setTimeout(resolve, Math.max(hold + 0.08, 0.24 / speed) * 1000));
   }
 
   _startBattleIntro() {
@@ -1506,6 +1525,9 @@ export class ArenaRenderer {
       matchEndEv._afterFinisherDeathblow = true;
     }
 
+    const corpseSpawnUids = new Set(events.filter((ev) => ev.type === "CORPSE_SPAWNED").map((ev) => ev.data?.unit_uid));
+    const playKillEvent = (ev) => this._playSingleEvent(ev, corpseSpawnUids.has(ev.data?.unit_uid));
+
     let i = 0;
     const pendingStressGain = new Set();
     const pendingStressHeal = new Set();
@@ -1568,7 +1590,7 @@ export class ArenaRenderer {
         }
         for (const kev of killEvents) {
           if (playbackId !== this.playbackId) return { hadResolveCheck, hadHeartAttack };
-          await this._playSingleEvent(kev);
+          await playKillEvent(kev);
         }
 
         // Once the match-ending Deathblow freezes the diorama, skip post-action stress halos /
@@ -1635,7 +1657,7 @@ export class ArenaRenderer {
         const waveStress = impactBatch.length ? await this._playResolutionBatch(impactBatch, playbackId) : null;
         for (const kev of killEvents) {
           if (playbackId !== this.playbackId) return { hadResolveCheck, hadHeartAttack };
-          await this._playSingleEvent(kev);
+          await playKillEvent(kev);
         }
 
         // Once the match-ending Deathblow freezes the diorama, skip post-action stress halos /
@@ -2026,7 +2048,7 @@ export class ArenaRenderer {
     }
   }
 
-  async _playSingleEvent(ev) {
+  async _playSingleEvent(ev, willSpawnCorpse = false) {
     const playbackId = this.playbackId;
     const t = ev.type;
     const d = ev.data || {};
@@ -2347,7 +2369,7 @@ export class ArenaRenderer {
         this.deathblowVictimUid = tv.uid;
         if (av) this.deathblowAttackerUid = av.uid;
         this.deathblowHighlightTimer = 1.85;
-        // Erupt massive white-hot highlighted Deathblow blood & directional back-spray burst!
+        // Erupt crimson Deathblow mist with white-hot droplets and a directional back-spray burst!
         if (this.vfx.combatParticles) {
           this._addUnitBloodstain(tv, Math.max(25, tv.unit.max_hp || 40), true);
           this._spawnDeathblowBloodBurst(av, tv);
@@ -2355,7 +2377,7 @@ export class ArenaRenderer {
         }
       }
 
-      // Extended extreme radial CA + 3-Tone Impact Frame (Red bg/others, Black attacker, White victim/FX/particles)!
+      // Extended extreme radial CA + 3-Tone Impact Frame (Red bg/others, Black attacker, White victim/FX/highlights)!
       this.hitStopTimer = Math.max(this.hitStopTimer, 0.42);
       this.deathblowFreezeTimer = Math.max(this.deathblowFreezeTimer, 0.58);
       this.deathblowHighlightTimer = Math.max(this.deathblowHighlightTimer, 1.85);
@@ -2417,15 +2439,17 @@ export class ArenaRenderer {
       await wait(680);
       if (playbackId !== this.playbackId) return;
 
-      // On a CRIT deathblow (which obliterates the hero with no corpse), envelop the vanishing hero
-      // in a massive billowing crimson blood-mist cloud so the disappearance is completely concealed!
-      if (tv && (d.crit || d.is_crit || d.corpse_prevented || d.no_corpse || this.closeupCrit)) {
-        this._spawnBloodMistCloud(tv.x, tv.y - 135 * HERO_SCALE, (tv.scaleMul || 1.0) * 1.18);
-        tv.deathDissolve = 0.01;
+      // A real corpse swap owns its wipe. Deaths without a corpse hide the outgoing hero here.
+      if (tv && !willSpawnCorpse) {
+        if (d.crit || d.is_crit || d.corpse_prevented || d.no_corpse || this.closeupCrit) {
+          this._spawnBloodMistCloud(tv.x, tv.y - 135 * HERO_SCALE, (tv.scaleMul || 1.0) * 1.18);
+          tv.deathDissolve = 0.01;
+        }
+        await this._playScreenBloodWipe(() => {
+          tv.deathDissolve = 1.0;
+          tv.alpha = 0;
+        });
       }
-      // Splatter dark crimson blood across the camera lens right as close-up exits & CORPSE_SPAWNED swaps the hero!
-      this._triggerScreenBloodWipe();
-      await wait(160);
       return;
     }
 
@@ -2437,15 +2461,26 @@ export class ArenaRenderer {
       // Real Darkest Dungeon corpse arrival: dark smoke & dust cloud (fx/death_corpse_medium)
       // + hero's unique dead skeleton (crusader.sprite.dead.skel -> helmet/sword in dirt)!
       const tv = this.unitVisuals.get(d.unit_uid);
-      if (tv) {
+      if (!tv) return;
+      const { hero_id: heroId, variant } = tv.unit;
+      // Keep the defeated pose until the replacement rig is ready; never reveal an async asset swap.
+      tv.overrideTimer = Infinity;
+      const corpse = this.spineCache.createHeroAnimSync(heroId, "dead", variant)
+        ?? await this.spineCache.createHeroAnim(heroId, "dead", variant);
+      if (playbackId !== this.playbackId) return;
+      if (corpse) corpse.setAnimation("dead", true);
+      await this._playScreenBloodWipe(() => {
+        tv.spine = corpse;
+        tv.animName = corpse ? "dead" : "";
+        tv.loadingAnim = null;
+        tv.unit = { ...tv.unit, is_corpse: true };
         tv.deathDissolve = -1;
         tv.alpha = 1.0;
         tv.overrideTimer = 0;
-        this._loadUnitAnim(tv, "dead", true, "dead");
+        tv.haloAnim = "";
         this._spawnBloodMistCloud(tv.x, tv.y - 125 * HERO_SCALE, (tv.scaleMul || 1.0) * 0.85);
         this._spawnAttachedGlobalFx("death_corpse_medium", tv.uid, "fxchest", 20, 1.05, "death");
-      }
-      await wait(240);
+      });
       return;
     }
 
@@ -2666,8 +2701,10 @@ export class ArenaRenderer {
       if (this.curtainProgress <= 0.0) this.curtainMode = "closed";
     }
     if (this.screenBloodWipe) {
-      this.screenBloodWipe.age += dt;
-      if (this.screenBloodWipe.age >= this.screenBloodWipe.life) this.screenBloodWipe = null;
+      const wipe = this.screenBloodWipe;
+      wipe.age += dt;
+      if (!wipe.covered) wipe.age = Math.min(wipe.age, wipe.fadeIn);
+      else if (wipe.age >= wipe.fadeIn + wipe.hold + wipe.fadeOut) this.screenBloodWipe = null;
     }
     for (let i = this.corpseSwapSplats.length - 1; i >= 0; i--) {
       this.corpseSwapSplats[i].age += dt;
@@ -4700,12 +4737,12 @@ export class ArenaRenderer {
         ctx.restore();
       } else {
         const isWhiteImpact = this._forceWhiteParticles || p.whiteHot || (p.highlight && this.deathblowHighlightTimer > 0);
-        if (p.bloodClass === "mist") {
+        if (isMist) {
           // 1. Large billowing aerosol blood-mist cloud ("大的血雾")
           const u = Math.min(1, p.age / p.life);
           const sz = p.r * (1.65 + u * 1.55);
           const mIdx = (p.shape ?? 0) % 3;
-          const sprite = isWhiteImpact
+          const sprite = isWhiteImpact && p.kind !== "deathblow_blood"
             ? this._bloodMistWhite[mIdx]
             : this._bloodMistSprites[(p.tone ?? 0) % this._bloodMistSprites.length][mIdx];
           ctx.save();
@@ -5190,16 +5227,13 @@ export class ArenaRenderer {
   }
 
   _drawScreenBloodWipe(ctx, wipe) {
-    const t = wipe.age / wipe.life;
-    const alphaEnv = t < 0.12
-      ? (t / 0.12)
-      : t < 0.34
-        ? 1.0
-        : Math.max(0, 1.0 - (t - 0.34) / 0.66);
-    if (alphaEnv <= 0.01) return;
-    const dripT = Math.max(0, wipe.age - wipe.life * 0.18);
+    const t = Math.min(1, wipe.age / wipe.fadeIn, 1 - (wipe.age - wipe.fadeIn - wipe.hold) / wipe.fadeOut);
+    if (t <= 0) return;
+    const alphaEnv = t * t * (3 - 2 * t);
+    const dripT = Math.max(0, wipe.age - wipe.fadeIn);
     ctx.save();
-    ctx.fillStyle = `rgba(42, 3, 6, ${(alphaEnv * 0.68).toFixed(3)})`;
+    ctx.globalAlpha = alphaEnv;
+    ctx.fillStyle = this._bloodWipeFill;
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
     for (let i = 0; i < wipe.splats.length; i++) {
       const s = wipe.splats[i];
@@ -5421,7 +5455,7 @@ export class ArenaRenderer {
       const heavyCritWhite =
         this.heavyCritImpactTimer > 0 && this.deathblowFreezeTimer <= 0 && this.deathblowHighlightTimer <= 0;
       const dbBlend = this.deathblowHighlightTimer > 0 ? Math.min(1.0, this.deathblowHighlightTimer / 0.72) : 0;
-      const isDbVictim = dbBlend > 0.01 && u.uid === this.deathblowVictimUid;
+      const isDbVictim = dbBlend > 0.01 && !u.is_corpse && u.uid === this.deathblowVictimUid;
       const isDbAttacker = dbBlend > 0.01 && u.uid === this.deathblowAttackerUid;
       if (heavyCritWhite) {
         // Heavy CRIT (>30 DMG) 2-Tone Impact Frame: foreground heroes blaze PURE WHITE on pure black!

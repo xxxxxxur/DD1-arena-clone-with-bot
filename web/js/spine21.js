@@ -9,7 +9,7 @@
  *  - Additive blending ('lighter') and RGBA slot tinting
  */
 
-import { getSpineBatch } from "./spine_batch.js?v=19";
+import { getSpineBatch } from "./spine_batch.js?v=20";
 
 export function parseAtlas(text) {
   const lines = text.replace(/\r/g, "").split("\n");

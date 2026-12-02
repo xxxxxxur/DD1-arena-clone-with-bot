@@ -4,10 +4,10 @@
  * calculations execute authoritatively in the pure Java 26 backend engine.
  */
 import { CircusAudio } from "./audio.js?v=5";
-import { ArenaRenderer } from "./renderer.js?v=52";
-import { CircusTownScene } from "./town_scene.js?v=19";
+import { ArenaRenderer } from "./renderer.js?v=54";
+import { CircusTownScene } from "./town_scene.js?v=20";
 import { createChampionshipController } from "./championship.js?v=3";
-import { DraftStageRenderer, PartyBenchRenderer } from "./stage_renderer.js?v=4";
+import { DraftStageRenderer, PartyBenchRenderer } from "./stage_renderer.js?v=5";
 
 let champCtrl = null;
 
@@ -161,6 +161,7 @@ async function init() {
   populateTeamBotSelects();
   populateSingleMatchBotClassSelects();
   populateTournamentTeamPicker();
+  renderSTierCompareCards();
   champCtrl = createChampionshipController({
     $,
     appState,
@@ -171,6 +172,7 @@ async function init() {
     openBuildingModal,
     populateTournamentTeamPicker,
     updateTournamentSelectionSummary,
+    updateLabBudgetUi,
     draftStage: appState.draftStage,
   });
   champCtrl.populateChampionshipSelects();
@@ -245,6 +247,7 @@ function getTournamentBotOptions() {
   if (Array.isArray(fromServer) && fromServer.length) return fromServer;
   return [
     { id: "adaptive_stochastic", label: "[S 顶级] AdaptiveStochasticBot · 3层全覆盖+17层长程随机博弈", category: "随机博弈搜索", tier: "S" },
+    { id: "Astra_bot", label: "[S 顶级] Astra_bot · 同场景采样与多回合推演", category: "随机博弈搜索", tier: "S" },
     { id: "deepsets_neural", label: "[A 强力] DeepSetsBot · 通用深度集合神经搜索 (3x步数)", category: "神经网络搜索 (每节点计3步)", tier: "A" },
     { id: "unit_neural_search", label: "[A- 较强] UnitNeuralSearchBot · 单位级神经搜索 (3x步数)", category: "神经网络搜索 (每节点计3步)", tier: "A-" },
     { id: "neural_search", label: "[B+ 进阶] NeuralSearchBot · 轻量残差神经搜索 (3x步数)", category: "神经网络搜索 (每节点计3步)", tier: "B+" },
@@ -274,6 +277,208 @@ function appendGroupedBotOptions(sel, botOpts) {
     }
     sel.appendChild(og);
   }
+}
+
+function renderSTierCompareCards() {
+  const isZh = appState.lang === "zh";
+  const title = isZh
+    ? "⚖️ S 级算法对比：AdaptiveStochasticBot vs Astra_bot"
+    : "⚖️ S-Tier Bot Comparison: AdaptiveStochasticBot vs Astra_bot";
+  const bots = isZh
+    ? [
+        {
+          name: "AdaptiveStochasticBot",
+          tag: "精确随机博弈",
+          rows: [
+            ["核心搜索", "3层全合法覆盖 Expectiminimax + 自适应调度器 (WIDEN/REFINE/DEEPEN/VERIFY)"],
+            ["随机处理", "精确概率树枚举 (ExactTransitionEngine)，高血量 AoE 折叠，概率质量严格守恒"],
+            ["前瞻深度", "前3步零剪枝全覆盖 + 高价值世界线长程延展 (最高17层)"],
+            ["局面评估", "CircusSearchBot 战术启发估值 + 严格分离确定性上下界与启发式得分"],
+          ],
+        },
+        {
+          name: "Astra_bot",
+          tag: "同场景采样推演",
+          rows: [
+            ["核心搜索", "4阶段渐进加深 + 淘汰 (1→4→8→14步)，每阶段仅保留前 10→6→3 强招"],
+            ["随机处理", "拉丁超立方分层骰子 (StratifiedDice) 生成共享战斗场景，同场景公平对比降方差"],
+            ["前瞻深度", "第1步全评估，后续用强化版 TacticalPolicy 贪心走子直推至 14 层"],
+            ["局面评估", "73% 218维反对称线性胜率模型 (AstraWeights) + 27% 饱和战术战力差 (含DOT/暴露度)"],
+          ],
+        },
+      ]
+    : [
+        {
+          name: "AdaptiveStochasticBot",
+          tag: "Exact Expectiminimax",
+          rows: [
+            ["Search", "Complete 3-ply Expectiminimax + Adaptive Scheduler (WIDEN/REFINE/DEEPEN/VERIFY)"],
+            ["Stochastics", "Exact probability transitions (ExactTransitionEngine) with AoE folding & mass preservation"],
+            ["Horizon", "Zero-beam 3-ply front-end + selective worldline deepening (up to 17 plies)"],
+            ["Evaluation", "CircusSearchBot tactical heuristic with strict separation of bounds vs estimates"],
+          ],
+        },
+        {
+          name: "Astra_bot",
+          tag: "Common-Scenario Rollout",
+          rows: [
+            ["Search", "4-stage progressive deepening & pruning (1→4→8→14 plies), keeping top 10→6→3 moves"],
+            ["Stochastics", "Latin-hypercube StratifiedDice common random scenarios for low-variance comparison"],
+            ["Horizon", "Full root evaluation, then TacticalPolicy rollouts out to 14 plies"],
+            ["Evaluation", "73% 218-dim antisymmetric win-odds model (AstraWeights) + 27% saturated tactical strength"],
+          ],
+        },
+      ];
+
+  for (const slot of document.querySelectorAll(".s-tier-compare-slot")) {
+    const wasOpen = slot.querySelector("details")?.open ?? false;
+    slot.innerHTML = "";
+    const details = document.createElement("details");
+    details.className = "s-tier-compare";
+    if (wasOpen) details.open = true;
+
+    const summary = document.createElement("summary");
+    summary.textContent = title;
+    details.appendChild(summary);
+
+    const grid = document.createElement("div");
+    grid.className = "s-tier-grid";
+    for (const b of bots) {
+      const col = document.createElement("div");
+      col.className = "s-tier-col";
+      const head = document.createElement("div");
+      head.className = "s-tier-head";
+      const badge = document.createElement("span");
+      badge.className = "s-tier-badge";
+      badge.textContent = "S";
+      const nameEl = document.createElement("strong");
+      nameEl.textContent = b.name;
+      const tagEl = document.createElement("span");
+      tagEl.className = "s-tier-tag";
+      tagEl.textContent = b.tag;
+      head.append(badge, nameEl, tagEl);
+      col.appendChild(head);
+
+      const list = document.createElement("dl");
+      list.className = "s-tier-list";
+      for (const [k, v] of b.rows) {
+        const dt = document.createElement("dt");
+        dt.textContent = k;
+        const dd = document.createElement("dd");
+        dd.textContent = v;
+        list.append(dt, dd);
+      }
+      col.appendChild(list);
+      grid.appendChild(col);
+    }
+    details.appendChild(grid);
+    slot.appendChild(details);
+  }
+}
+
+let labBudgetMode = "time"; // "time" (default) | "steps"
+let vsbotBudgetMode = "time"; // "time" (default) | "steps"
+let bvbBudgetMode = "time"; // "time" (default) | "steps"
+
+function updateRoomBudgetUi() {
+  const isZh = appState.lang === "zh";
+
+  // Player vs Bot
+  const vsSteps = vsbotBudgetMode === "steps";
+  $("btn-vsbot-budget-time")?.classList.toggle("active", !vsSteps);
+  $("btn-vsbot-budget-steps")?.classList.toggle("active", vsSteps);
+  if ($("btn-vsbot-budget-time")) $("btn-vsbot-budget-time").textContent = isZh ? "⏱ 时间" : "⏱ Time";
+  if ($("btn-vsbot-budget-steps")) $("btn-vsbot-budget-steps").textContent = isZh ? "👣 步数" : "👣 Steps";
+  if ($("vsbot-budget-label")) $("vsbot-budget-label").textContent = vsSteps ? (isZh ? "步数预算" : "Step Budget") : (isZh ? "时间预算" : "Time Budget");
+  const vsIn = $("vsbot-budget");
+  if (vsIn) {
+    vsIn.min = vsSteps ? "400" : "0.05";
+    vsIn.max = vsSteps ? "200000" : "10";
+    vsIn.step = vsSteps ? "500" : "0.05";
+    vsIn.placeholder = vsSteps
+      ? (isZh ? "默认 (5000步，神经3x)" : "Default (5000 steps)")
+      : (isZh ? "默认 (0.25s)" : "Default (0.25s)");
+  }
+
+  // Bot vs Bot
+  const bvbSteps = bvbBudgetMode === "steps";
+  $("btn-bvb-budget-time")?.classList.toggle("active", !bvbSteps);
+  $("btn-bvb-budget-steps")?.classList.toggle("active", bvbSteps);
+  if ($("btn-bvb-budget-time")) $("btn-bvb-budget-time").textContent = isZh ? "⏱ 时间" : "⏱ Time";
+  if ($("btn-bvb-budget-steps")) $("btn-bvb-budget-steps").textContent = isZh ? "👣 步数" : "👣 Steps";
+  if ($("bvb-budget-mode-label")) $("bvb-budget-mode-label").textContent = isZh ? "预算模式" : "Budget Mode";
+  for (const id of ["bvb-budget0", "bvb-budget1"]) {
+    const inp = $(id);
+    if (!inp) continue;
+    inp.min = bvbSteps ? "400" : "0.05";
+    inp.max = bvbSteps ? "200000" : "10";
+    inp.step = bvbSteps ? "500" : "0.05";
+    inp.placeholder = bvbSteps
+      ? (isZh ? "步数 默认5000" : "Steps (def 5000)")
+      : (isZh ? "时间 默认0.25s" : "Time (def 0.25s)");
+  }
+}
+
+function setRoomBudgetMode(scope, mode) {
+  const next = mode === "steps" ? "steps" : "time";
+  if (scope === "vsbot") {
+    if (vsbotBudgetMode !== next) {
+      vsbotBudgetMode = next;
+      if ($("vsbot-budget")) $("vsbot-budget").value = "";
+    }
+  } else {
+    if (bvbBudgetMode !== next) {
+      bvbBudgetMode = next;
+      if ($("bvb-budget0")) $("bvb-budget0").value = "";
+      if ($("bvb-budget1")) $("bvb-budget1").value = "";
+    }
+  }
+  updateRoomBudgetUi();
+}
+
+function updateLabBudgetUi() {
+  const isSteps = labBudgetMode === "steps";
+  const isChamp = champCtrl?.state?.labMode === "championship";
+  const isZh = appState.lang === "zh";
+
+  $("btn-budget-time")?.classList.toggle("active", !isSteps);
+  $("btn-budget-steps")?.classList.toggle("active", isSteps);
+  if ($("btn-budget-time")) $("btn-budget-time").textContent = isZh ? "⏱ 时间" : "⏱ Time";
+  if ($("btn-budget-steps")) $("btn-budget-steps").textContent = isZh ? "👣 步数" : "👣 Steps";
+
+  const lbl = $("lab-budget-label");
+  if (lbl) {
+    lbl.innerHTML = isSteps
+      ? (isZh ? '步数预算 <span>--steps</span>' : 'Step Budget <span>--steps</span>')
+      : (isZh ? '时间预算 <span>(秒)</span>' : 'Time Budget <span>(sec)</span>');
+  }
+
+  const input = $("lab-budget");
+  if (input) {
+    input.disabled = false;
+    if (isSteps) {
+      input.min = "400";
+      input.max = "200000";
+      input.step = "500";
+      input.placeholder = isZh ? "默认 (5000步)" : "Default (5000 steps)";
+    } else {
+      const defSec = isChamp ? "0.6" : "0.25";
+      input.min = "0.05";
+      input.max = "10";
+      input.step = "0.05";
+      input.placeholder = isZh ? `默认 (${defSec}s)` : `Default (${defSec}s)`;
+    }
+  }
+}
+
+function setLabBudgetMode(mode) {
+  const next = mode === "steps" ? "steps" : "time";
+  if (labBudgetMode !== next) {
+    labBudgetMode = next;
+    const input = $("lab-budget");
+    if (input) input.value = "";
+  }
+  updateLabBudgetUi();
 }
 
 function getSelectedTournamentTeams() {
@@ -555,6 +760,9 @@ function bindEvents() {
     populatePresetSelects();
     populateSingleMatchBotClassSelects(true);
     populateTournamentTeamPicker(true);
+    renderSTierCompareCards();
+    updateLabBudgetUi();
+    updateRoomBudgetUi();
     if (appState.draftTeam) renderTeamBuilder();
     if (appState.obs) renderCombatHud();
     appState.audio.playUiClick();
@@ -593,11 +801,24 @@ function bindEvents() {
     const v = parseInt(raw, 10);
     return Number.isFinite(v) && v > 0 ? Math.max(400, Math.min(200000, v)) : null;
   };
+  const parseOptionalTimeInput = (id) => {
+    const raw = $(id)?.value?.trim();
+    if (!raw) return null;
+    const v = parseFloat(raw);
+    return Number.isFinite(v) && v > 0 ? Math.max(0.05, Math.min(10, v)) : null;
+  };
+
+  $("btn-vsbot-budget-time")?.addEventListener("click", () => setRoomBudgetMode("vsbot", "time"));
+  $("btn-vsbot-budget-steps")?.addEventListener("click", () => setRoomBudgetMode("vsbot", "steps"));
+  $("btn-bvb-budget-time")?.addEventListener("click", () => setRoomBudgetMode("bvb", "time"));
+  $("btn-bvb-budget-steps")?.addEventListener("click", () => setRoomBudgetMode("bvb", "steps"));
+  updateRoomBudgetUi();
 
   // Modal actions: Play vs Bot
   $("btn-start-vsbot").addEventListener("click", async () => {
     appState.audio.playLockIn();
     closeAllBuildingModals();
+    const isStepMode = vsbotBudgetMode === "steps";
     const res = await fetch("/api/rooms", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -606,7 +827,9 @@ function bindEvents() {
         arena_tier: $("arena-tier-select").value,
         bot1_type: $("vsbot-ai").value,
         bot1_class: $("vsbot-bot-class")?.value || null,
-        bot1_steps: parseOptionalStepInput("vsbot-budget"),
+        budget_mode: vsbotBudgetMode,
+        bot1_budget: isStepMode ? null : parseOptionalTimeInput("vsbot-budget"),
+        bot1_steps: isStepMode ? parseOptionalStepInput("vsbot-budget") : null,
         bot1_preset: null,
       }),
     });
@@ -650,6 +873,7 @@ function bindEvents() {
   $("btn-start-bvb").addEventListener("click", async () => {
     appState.audio.playLockIn();
     closeAllBuildingModals();
+    const isStepMode = bvbBudgetMode === "steps";
     const res = await fetch("/api/rooms", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -660,8 +884,11 @@ function bindEvents() {
         bot1_type: $("bvb-bot1").value,
         bot0_class: $("bvb-class0")?.value || null,
         bot1_class: $("bvb-class1")?.value || null,
-        bot0_steps: parseOptionalStepInput("bvb-budget0"),
-        bot1_steps: parseOptionalStepInput("bvb-budget1"),
+        budget_mode: bvbBudgetMode,
+        bot0_budget: isStepMode ? null : parseOptionalTimeInput("bvb-budget0"),
+        bot1_budget: isStepMode ? null : parseOptionalTimeInput("bvb-budget1"),
+        bot0_steps: isStepMode ? parseOptionalStepInput("bvb-budget0") : null,
+        bot1_steps: isStepMode ? parseOptionalStepInput("bvb-budget1") : null,
         bot0_preset: null,
         bot1_preset: null,
       }),
@@ -701,6 +928,9 @@ function bindEvents() {
     }
   });
   $("lab-matches")?.addEventListener("input", () => updateTournamentSelectionSummary());
+  $("btn-budget-time")?.addEventListener("click", () => setLabBudgetMode("time"));
+  $("btn-budget-steps")?.addEventListener("click", () => setLabBudgetMode("steps"));
+  updateLabBudgetUi();
 
   $("btn-run-lab").addEventListener("click", async () => {
     const btn = $("btn-run-lab");
@@ -746,11 +976,21 @@ function bindEvents() {
       const maxRounds = Number.isFinite(mrRaw) ? Math.max(1, Math.min(200, mrRaw)) : 40;
       const rpRaw = parseInt($("lab-replays")?.value, 10);
       const replays = Number.isFinite(rpRaw) ? Math.max(0, Math.min(100, rpRaw)) : 2;
-      const stepStr = ($("lab-budget")?.value ?? "").trim();
-      const stepRaw = stepStr === "" ? null : parseInt(stepStr, 10);
-      const stepBudget = (stepRaw !== null && Number.isFinite(stepRaw) && stepRaw > 0)
-        ? Math.min(200000, Math.max(400, stepRaw))
-        : null;
+      const budgetStr = ($("lab-budget")?.value ?? "").trim();
+      const isStepMode = labBudgetMode === "steps";
+      let stepBudget = null;
+      let timeBudget = null;
+      if (isStepMode) {
+        const stepRaw = budgetStr === "" ? null : parseInt(budgetStr, 10);
+        if (stepRaw !== null && Number.isFinite(stepRaw) && stepRaw > 0) {
+          stepBudget = Math.min(200000, Math.max(400, stepRaw));
+        }
+      } else {
+        const timeRaw = budgetStr === "" ? null : parseFloat(budgetStr);
+        if (timeRaw !== null && Number.isFinite(timeRaw) && timeRaw > 0) {
+          timeBudget = Math.min(10, Math.max(0.05, timeRaw));
+        }
+      }
       const autoOpen = Boolean($("lab-open-report")?.checked);
 
       const isChampLab = champCtrl?.state?.labMode === "championship";
@@ -763,6 +1003,7 @@ function bindEvents() {
             seed,
             max_rounds: maxRounds,
             replays,
+            budget_mode: labBudgetMode,
           }
         : {
             bots: selectedSpecs,
@@ -771,8 +1012,10 @@ function bindEvents() {
             seed,
             max_rounds: maxRounds,
             replays,
+            budget_mode: labBudgetMode,
           };
-      if (!isChampLab && stepBudget !== null) payload.step_budget = stepBudget;
+      if (isStepMode && stepBudget !== null) payload.step_budget = stepBudget;
+      if (!isStepMode && timeBudget !== null) payload.time_budget = timeBudget;
 
       const startRes = await fetch("/api/tournament/start", {
         method: "POST",

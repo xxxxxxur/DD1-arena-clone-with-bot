@@ -575,6 +575,15 @@ public final class RoomManager {
                            String bot0Type, String bot1Type, String bot0Preset, String bot1Preset,
                            String bot0Class, String bot1Class,
                            Double bot0Budget, Double bot1Budget) {
+        return createRoom(mode, championship, arenaTier, bot0Type, bot1Type, bot0Preset, bot1Preset,
+                bot0Class, bot1Class, "time", bot0Budget, bot1Budget, null, null);
+    }
+
+    public Room createRoom(String mode, boolean championship, String arenaTier,
+                           String bot0Type, String bot1Type, String bot0Preset, String bot1Preset,
+                           String bot0Class, String bot1Class,
+                           String budgetMode, Double bot0Budget, Double bot1Budget,
+                           Integer bot0StepBudget, Integer bot1StepBudget) {
         String rid = genRoomId();
         while (rooms.containsKey(rid)) rid = genRoomId();
 
@@ -614,8 +623,18 @@ public final class RoomManager {
             return room;
         }
 
+        boolean isStepMode = "steps".equalsIgnoreCase(budgetMode);
+
         if ("vs_bot".equals(mode)) {
             Bot bot = BotRegistry.create(bot1Type, null, bot1Preset, null, bot1Budget, bot1Class);
+            if (isStepMode) {
+                int s1 = (bot1StepBudget != null && bot1StepBudget > 0)
+                        ? bot1StepBudget
+                        : (bot1Budget != null ? com.circus.Config.timeBudgetToSteps(bot1Budget) : 5000);
+                bot.setStepBudget(s1);
+            } else {
+                bot.setStepBudget(0);
+            }
             room.bots.put(1, bot);
             String label = bot.getName();
             if (bot1Class != null && !bot1Class.isBlank()) {
@@ -631,6 +650,19 @@ public final class RoomManager {
                     + (bot1Class != null && !bot1Class.isBlank() ? "@" + shortBotClassName(bot1Class) : "Bot");
             Bot b0 = BotRegistry.create(bot0Type, n0, bot0Preset, null, bot0Budget, bot0Class);
             Bot b1 = BotRegistry.create(bot1Type, n1, bot1Preset, null, bot1Budget, bot1Class);
+            if (isStepMode) {
+                int s0 = (bot0StepBudget != null && bot0StepBudget > 0)
+                        ? bot0StepBudget
+                        : (bot0Budget != null ? com.circus.Config.timeBudgetToSteps(bot0Budget) : 5000);
+                int s1 = (bot1StepBudget != null && bot1StepBudget > 0)
+                        ? bot1StepBudget
+                        : (bot1Budget != null ? com.circus.Config.timeBudgetToSteps(bot1Budget) : 5000);
+                b0.setStepBudget(s0);
+                b1.setStepBudget(s1);
+            } else {
+                b0.setStepBudget(0);
+                b1.setStepBudget(0);
+            }
             room.bots.put(0, b0);
             room.bots.put(1, b1);
             room.playerNames[0] = b0.getName();

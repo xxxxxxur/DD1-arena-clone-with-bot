@@ -170,7 +170,20 @@ public abstract class ChampionshipBotBase extends AbstractBot implements Champio
         if (parentCtx != null && parentCtx.options() != null) {
             opts.putAll(parentCtx.options());
         }
-        opts.put("time_budget", INTERNAL_SEARCH_BUDGET_SEC);
+        double reqTimeSec = CHAMPIONSHIP_BUDGET_SEC;
+        Object tbObj = opts.get("time_budget");
+        if (tbObj instanceof Number n && Double.isFinite(n.doubleValue()) && n.doubleValue() > 0) {
+            reqTimeSec = n.doubleValue();
+        }
+        double internalSearchSec = Math.max(0.05, reqTimeSec * 0.9);
+        opts.put("time_budget", internalSearchSec);
+
+        int stepBudget = 0;
+        Object sbObj = opts.get("step_budget");
+        if (sbObj instanceof Number n && n.intValue() > 0) {
+            stepBudget = n.intValue();
+        }
+
         BotContext delegateCtx = new BotContext(
                 tier.botAlias,
                 parentCtx != null ? parentCtx.name() : tier.nameEn,
@@ -178,16 +191,21 @@ public abstract class ChampionshipBotBase extends AbstractBot implements Champio
                 null,
                 opts,
                 parentCtx != null ? parentCtx.seed() : null,
-                INTERNAL_SEARCH_BUDGET_SEC
+                internalSearchSec
         );
         Bot delegate = switch (tier) {
             case S -> new AdaptiveStochasticBot(delegateCtx);
             case A -> new DeepSetsBot(delegateCtx);
             case B_PLUS -> new CircusSearchBot(delegateCtx);
         };
-        // Force wall-clock budget mode (0 = disable deterministic step cap, use 0.54s wall clock)
-        delegate.setStepBudget(0);
+        // 0 = wall-clock budget mode; > 0 = deterministic step budget mode
+        delegate.setStepBudget(stepBudget);
         return delegate;
+    }
+
+    @Override
+    public void setStepBudget(int stepBudget) {
+        combatDelegate.setStepBudget(stepBudget);
     }
 
     @Override public String getChampionshipId() { return champId; }

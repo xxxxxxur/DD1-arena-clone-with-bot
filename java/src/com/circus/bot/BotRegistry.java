@@ -24,6 +24,7 @@ public final class BotRegistry {
     private static final Map<String, BotFactory> RESOLVED_FACTORIES = new ConcurrentHashMap<>();
 
     static {
+        registerBuiltin("Astra_bot", AstraBot.class, AstraBot::new);
         registerBuiltin("adaptive_stochastic", AdaptiveStochasticBot.class, AdaptiveStochasticBot::new);
         registerBuiltin("deepsets_neural", DeepSetsBot.class, DeepSetsBot::new);
         registerBuiltin("unit_neural_search", UnitNeuralSearchBot.class, UnitNeuralSearchBot::new);
@@ -71,6 +72,9 @@ public final class BotRegistry {
         addBotOption(out, seenClasses, "adaptive_stochastic",
                 "[S 顶级] AdaptiveStochasticBot · 3层全覆盖+17层长程随机博弈",
                 AdaptiveStochasticBot.class.getName(), "随机博弈搜索", "S");
+
+        addBotOption(out, seenClasses, "Astra_bot", "[S 顶级] Astra_bot · 同场景采样与多回合推演",
+                AstraBot.class.getName(), "随机博弈搜索", "S");
 
         // 2. 神经网络搜索 (Neural Search, 3x step cost)
         addBotOption(out, seenClasses, "deepsets_neural",

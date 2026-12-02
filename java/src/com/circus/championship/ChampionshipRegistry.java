@@ -146,6 +146,12 @@ public final class ChampionshipRegistry {
     }
 
     public static ChampionshipBot create(String idOrClass, String nameOverride, Long seed) {
+        return create(idOrClass, nameOverride, seed, null, null);
+    }
+
+    public static ChampionshipBot create(
+            String idOrClass, String nameOverride, Long seed, Double timeBudgetSec, Integer stepBudget
+    ) {
         Entry entry = lookup(idOrClass);
         String className = entry != null ? entry.className : idOrClass.trim();
         String botId = entry != null ? entry.id : className;
@@ -153,14 +159,23 @@ public final class ChampionshipRegistry {
                 ? nameOverride
                 : (entry != null ? entry.labelZh : className);
 
+        double effTime = (timeBudgetSec != null && Double.isFinite(timeBudgetSec) && timeBudgetSec > 0)
+                ? timeBudgetSec
+                : ChampionshipBot.CHAMPIONSHIP_BUDGET_SEC;
+        Map<String, Object> opts = new LinkedHashMap<>();
+        opts.put("time_budget", effTime);
+        if (stepBudget != null && stepBudget > 0) {
+            opts.put("step_budget", stepBudget);
+        }
+
         BotContext ctx = new BotContext(
                 botId,
                 displayName,
                 null,
                 null,
-                Map.of("time_budget", ChampionshipBot.CHAMPIONSHIP_BUDGET_SEC),
+                opts,
                 seed,
-                ChampionshipBot.CHAMPIONSHIP_BUDGET_SEC
+                effTime
         );
 
         try {

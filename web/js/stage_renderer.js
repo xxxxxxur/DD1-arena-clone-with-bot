@@ -10,8 +10,8 @@
  * - Continuous velvet curtain transition from BP Stage -> Party Setup Bench.
  */
 
-import { SpineAssetCache } from "./spine21.js?v=19";
-import { createColorFilter } from "./spine_batch.js?v=19";
+import { SpineAssetCache } from "./spine21.js?v=20";
+import { createColorFilter } from "./spine_batch.js?v=20";
 
 function loadImage(src) {
   const img = new Image();

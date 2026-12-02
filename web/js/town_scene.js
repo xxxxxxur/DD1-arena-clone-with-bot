@@ -3,7 +3,7 @@
  * Uses real game assets from dlc/1117860_arena_mp/campaign/town/ and fx/town_*
  * positioned according to arena.town.layout.darkest.
  */
-import { SpineAssetCache } from "./spine21.js?v=14";
+import { SpineAssetCache } from "./spine21.js?v=20";
 import { createPostProcessor } from "./postprocess.js?v=7";
 
 const TOWN_W = 1920;

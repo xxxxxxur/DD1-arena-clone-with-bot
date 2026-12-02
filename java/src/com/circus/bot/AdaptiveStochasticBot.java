@@ -30,7 +30,7 @@ import java.util.*;
  * - Strict optimality error upper bound {@code epsilon} separated from heuristic estimates.
  * - Optional Hybrid-3 deep selective extension (4th+ ply via CircusSearchBot / DeepSetsBot).
  */
-public final class AdaptiveStochasticBot extends AbstractBot {
+public class AdaptiveStochasticBot extends AbstractBot {
 
     public enum Mode {
         /** Mode C: Pure ExactStochasticSolver (offline reference). */
@@ -53,14 +53,14 @@ public final class AdaptiveStochasticBot extends AbstractBot {
         COMPLETE_3_THEN_DEEP
     }
 
-    private final double timeBudgetSec;
+    protected final double timeBudgetSec;
     private final Mode mode;
     private final int exactDepth;
     private final boolean foldAoeHighHp;
     private final boolean useDeepSetsHybrid;
     private final LeafEvaluator evaluator;
     private final ExactTransitionEngine transitionEngine;
-    private final CircusSearchBot deepExtender;
+    protected final CircusSearchBot deepExtender;
     private final int deepMaxDepth;
     private int nodeBudget = 0; // 0 = wall-clock timeBudgetSec; > 0 = deterministic node budget!
 
@@ -92,6 +92,10 @@ public final class AdaptiveStochasticBot extends AbstractBot {
     private double lastTotalElapsedMs = 0.0;
 
     public AdaptiveStochasticBot(BotContext ctx) {
+        this(ctx, null);
+    }
+
+    protected AdaptiveStochasticBot(BotContext ctx, CircusSearchBot policy) {
         super(ctx);
         this.timeBudgetSec = ctx.effectiveTimeBudget(0.25);
         String modeStr = ctx.optionString("mode", "COMPLETE_3_THEN_DEEP").toUpperCase(Locale.ROOT);
@@ -116,7 +120,7 @@ public final class AdaptiveStochasticBot extends AbstractBot {
         }
         String profile = ctx.optionString("profile", "balanced");
         this.transitionEngine = new ExactTransitionEngine();
-        this.deepExtender = createDeepExtender(ctx, profile, useDeepSetsHybrid, deepMaxDepth);
+        this.deepExtender = policy != null ? policy : createDeepExtender(ctx, profile, useDeepSetsHybrid, deepMaxDepth);
         this.evaluator = new DelegateLeafEvaluator(this.deepExtender);
     }
 

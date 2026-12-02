@@ -107,9 +107,14 @@
               <label>对手算法</label>
               <select id="vsbot-bot-class"></select>
             </div>
+            <div class="s-tier-compare-slot"></div>
             <div class="form-row">
-              <label>步数预算</label>
-              <input id="vsbot-budget" type="number" min="400" max="200000" step="500" placeholder="默认 (5000步，神经3x)" />
+              <label id="vsbot-budget-label">时间预算</label>
+              <div class="lab-budget-tabs">
+                <button type="button" id="btn-vsbot-budget-time" class="lab-budget-tab active">⏱ 时间</button>
+                <button type="button" id="btn-vsbot-budget-steps" class="lab-budget-tab">👣 步数</button>
+              </div>
+              <input id="vsbot-budget" type="number" min="0.05" max="10" step="0.05" placeholder="默认 (0.25s)" />
             </div>
             <button id="btn-start-vsbot" class="btn-crimson large full">⚔ 进入配队界面</button>
           </div>
@@ -167,6 +172,7 @@
               </div>
               <div id="lab-team-list" class="lab-team-grid"></div>
             </div>
+            <div class="s-tier-compare-slot"></div>
             <div class="lab-params-grid">
               <div class="lab-param-field" title="命令行参数: --matches">
                 <label for="lab-matches">每组对局 <span>--matches</span></label>
@@ -188,9 +194,15 @@
                 <label for="lab-replays">保存录像 <span>--replays</span></label>
                 <input id="lab-replays" type="number" min="0" max="100" value="2" />
               </div>
-              <div class="lab-param-field" title="命令行参数: --steps (留空使用默认5000步，神经类Bot每节点计3步)">
-                <label for="lab-budget">步数预算 <span>--steps</span></label>
-                <input id="lab-budget" type="number" min="400" max="200000" step="500" placeholder="默认 (5000步)" />
+              <div class="lab-param-field" title="切换锦标赛预算模式：时间预算(秒) 或 确定性步数预算(--steps)">
+                <div class="lab-budget-head">
+                  <label for="lab-budget" id="lab-budget-label">时间预算 <span>(秒)</span></label>
+                  <div class="lab-budget-tabs">
+                    <button type="button" id="btn-budget-time" class="lab-budget-tab active">⏱ 时间</button>
+                    <button type="button" id="btn-budget-steps" class="lab-budget-tab">👣 步数</button>
+                  </div>
+                </div>
+                <input id="lab-budget" type="number" min="0.05" max="10" step="0.05" placeholder="默认 (0.25s)" />
               </div>
             </div>
             <div class="form-row lab-actions-row">
@@ -238,13 +250,20 @@
           </div>
           <div class="dialog-body">
             <div class="form-row">
+              <label id="bvb-budget-mode-label">预算模式</label>
+              <div class="lab-budget-tabs">
+                <button type="button" id="btn-bvb-budget-time" class="lab-budget-tab active">⏱ 时间</button>
+                <button type="button" id="btn-bvb-budget-steps" class="lab-budget-tab">👣 步数</button>
+              </div>
+            </div>
+            <div class="form-row">
               <label>P1 阵容</label>
               <select id="bvb-bot0"></select>
             </div>
             <div class="form-row">
               <label>P1 算法</label>
               <select id="bvb-class0"></select>
-              <input id="bvb-budget0" type="number" min="400" max="200000" step="500" placeholder="步数 默认5000" style="max-width: 145px;" />
+              <input id="bvb-budget0" type="number" min="0.05" max="10" step="0.05" placeholder="时间 默认0.25s" style="max-width: 145px;" />
             </div>
             <div class="form-row">
               <label>P2 阵容</label>
@@ -253,8 +272,9 @@
             <div class="form-row">
               <label>P2 算法</label>
               <select id="bvb-class1"></select>
-              <input id="bvb-budget1" type="number" min="400" max="200000" step="500" placeholder="步数 默认5000" style="max-width: 145px;" />
+              <input id="bvb-budget1" type="number" min="0.05" max="10" step="0.05" placeholder="时间 默认0.25s" style="max-width: 145px;" />
             </div>
+            <div class="s-tier-compare-slot"></div>
             <button id="btn-start-bvb" class="btn-crimson large full">🤖 进入角斗场观战</button>
           </div>
         </div>
@@ -689,6 +709,6 @@
     </main>
   </div>
 
-  <script type="module" src="/static/js/main.js?v=59"></script>
+  <script type="module" src="/static/js/main.js?v=61"></script>
 </body>
 </html>

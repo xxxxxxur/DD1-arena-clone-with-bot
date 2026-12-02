@@ -251,12 +251,7 @@ export function createChampionshipController(ctx) {
     const isChamp = mode === "championship";
 
     // Adjust budget input & matches default hint
-    const budgetInput = $("lab-budget");
-    if (budgetInput) {
-      budgetInput.disabled = isChamp;
-      budgetInput.placeholder = isChamp ? "冠军赛固定 0.6s 超时" : "默认 (5000步)";
-      if (isChamp) budgetInput.value = "";
-    }
+    ctx.updateLabBudgetUi?.();
     const matchesInput = $("lab-matches");
     if (matchesInput && isChamp && parseInt(matchesInput.value, 10) > 10) {
       matchesInput.value = "4";

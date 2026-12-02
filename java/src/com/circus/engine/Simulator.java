@@ -466,6 +466,26 @@ public final class Simulator {
             Double timeBudgetSec,
             ProgressListener progressListener
     ) {
+        return runTournament(
+                botSpecs, matchesPerPair, workers, baseSeed, maxRounds, saveReplays, replayDir, tournamentDir,
+                Config.USE_STEP_BUDGET ? "steps" : "time", timeBudgetSec, null, progressListener
+        );
+    }
+
+    public static TournamentReport runTournament(
+            List<BotSpec> botSpecs,
+            int matchesPerPair,
+            int workers,
+            long baseSeed,
+            int maxRounds,
+            int saveReplays,
+            Path replayDir,
+            Path tournamentDir,
+            String budgetMode,
+            Double timeBudgetSec,
+            Integer stepBudget,
+            ProgressListener progressListener
+    ) {
         // Reload team/*.json so any freshly edited team files take effect immediately
         TeamConfigStore.reload();
 
@@ -527,7 +547,7 @@ public final class Simulator {
                 List<Future<MatchResult>> futures = new ArrayList<>(totalJobs);
                 for (Job job : jobs) {
                     futures.add(pool.submit(() -> {
-                        MatchResult mr = runJob(job.a, job.b, job.labelA, job.labelB, job.seed, maxRounds, job.rec, timeBudgetSec);
+                        MatchResult mr = runJob(job.a, job.b, job.labelA, job.labelB, job.seed, maxRounds, job.rec, budgetMode, timeBudgetSec, stepBudget);
                         int done = completedCount.incrementAndGet();
                         if (progressListener != null) {
                             progressListener.onProgress(done, totalJobs, (System.nanoTime() - t0) / 1_000_000_000.0);
@@ -545,7 +565,7 @@ public final class Simulator {
             }
         } else {
             for (Job job : jobs) {
-                MatchResult mr = runJob(job.a, job.b, job.labelA, job.labelB, job.seed, maxRounds, job.rec, timeBudgetSec);
+                MatchResult mr = runJob(job.a, job.b, job.labelA, job.labelB, job.seed, maxRounds, job.rec, budgetMode, timeBudgetSec, stepBudget);
                 results.add(mr);
                 int done = completedCount.incrementAndGet();
                 if (progressListener != null) {
@@ -754,14 +774,24 @@ public final class Simulator {
 
     private static MatchResult runJob(
             BotSpec a, BotSpec b, String n0, String n1,
-            long seed, int maxRounds, boolean rec, Double timeBudgetSec
+            long seed, int maxRounds, boolean rec, String budgetMode, Double timeBudgetSec, Integer stepBudget
     ) {
-        try (Bot b0 = BotRegistry.create(a.type, n0, a.preset, seed, timeBudgetSec, a.botClass);
-             Bot b1 = BotRegistry.create(b.type, n1, b.preset, seed + 99991L, timeBudgetSec, b.botClass)) {
-            if (com.circus.Config.USE_STEP_BUDGET && timeBudgetSec != null) {
-                int steps = com.circus.Config.timeBudgetToSteps(timeBudgetSec);
+        boolean isStepMode = "steps".equalsIgnoreCase(budgetMode);
+        Double effTime = !isStepMode
+                ? (timeBudgetSec != null && timeBudgetSec > 0 ? timeBudgetSec : null)
+                : (timeBudgetSec != null ? timeBudgetSec : 0.25);
+        try (Bot b0 = BotRegistry.create(a.type, n0, a.preset, seed, effTime, a.botClass);
+             Bot b1 = BotRegistry.create(b.type, n1, b.preset, seed + 99991L, effTime, b.botClass)) {
+            if (isStepMode) {
+                int steps = (stepBudget != null && stepBudget > 0)
+                        ? stepBudget
+                        : Config.timeBudgetToSteps(effTime != null ? effTime : 0.25);
                 b0.setStepBudget(steps);
                 b1.setStepBudget(steps);
+            } else {
+                // Force wall-clock time budget mode
+                b0.setStepBudget(0);
+                b1.setStepBudget(0);
             }
             return runMatch(b0, b1, a.type, b.type, null, null, seed, maxRounds, rec);
         }

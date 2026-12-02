@@ -257,9 +257,24 @@ public final class ArenaServer {
         if ("/api/rooms".equals(path) && "POST".equals(req.method)) {
             Map<String, Object> body = req.bodyJson();
             boolean championship = Json.boolVal(body, "championship", false);
-            Double sharedBudget = parseOptionalBudgetOrSteps(body.get("steps"), body.get("budget"));
-            Double bot0Budget = parseOptionalBudgetOrSteps(body.get("bot0_steps"), body.get("bot0_budget"));
-            Double bot1Budget = parseOptionalBudgetOrSteps(body.get("bot1_steps"), body.get("bot1_budget"));
+            Double sharedBudget = parseOptionalBudget(body.get("budget"));
+            Double bot0Budget = parseOptionalBudget(body.get("bot0_budget"));
+            Double bot1Budget = parseOptionalBudget(body.get("bot1_budget"));
+            Integer sharedSteps = parseOptionalStepBudget(body.get("steps"));
+            Integer bot0Steps = parseOptionalStepBudget(body.get("bot0_steps"));
+            Integer bot1Steps = parseOptionalStepBudget(body.get("bot1_steps"));
+            String rawMode = Json.str(body, "budget_mode", null);
+            String budgetMode;
+            if ("steps".equalsIgnoreCase(rawMode)) {
+                budgetMode = "steps";
+            } else if ("time".equalsIgnoreCase(rawMode)) {
+                budgetMode = "time";
+            } else if ((sharedSteps != null || bot0Steps != null || bot1Steps != null)
+                    && sharedBudget == null && bot0Budget == null && bot1Budget == null) {
+                budgetMode = "steps";
+            } else {
+                budgetMode = "time";
+            }
             Room room = RoomManager.INSTANCE.createRoom(
                     Json.str(body, "mode", "vs_bot"),
                     championship,
@@ -270,8 +285,11 @@ public final class ArenaServer {
                     emptyToNull(Json.str(body, "bot1_preset", null)),
                     emptyToNull(Json.str(body, "bot0_class", Json.str(body, "bot0_bot", null))),
                     emptyToNull(Json.str(body, "bot1_class", Json.str(body, "bot1_bot", null))),
+                    budgetMode,
                     bot0Budget != null ? bot0Budget : sharedBudget,
-                    bot1Budget != null ? bot1Budget : sharedBudget
+                    bot1Budget != null ? bot1Budget : sharedBudget,
+                    bot0Steps != null ? bot0Steps : sharedSteps,
+                    bot1Steps != null ? bot1Steps : sharedSteps
             );
             res.sendJson(200, Map.of("room_id", room.roomId, "room", room.seatStatus()));
             return;
@@ -584,7 +602,9 @@ public final class ArenaServer {
             long seed,
             int maxRounds,
             int saveReplays,
+            String budgetMode,
             Double timeBudget,
+            Integer stepBudget,
             int totalMatches,
             boolean mirror
     ) {}
@@ -610,7 +630,19 @@ public final class ArenaServer {
                 ? Json.intVal(body, "replays", 2)
                 : Json.intVal(body, "save_replays", 2);
         int saveReplays = Math.min(100, Math.max(0, replaysRaw));
-        Double timeBudget = parseOptionalBudget(body);
+        String rawMode = Json.str(body, "budget_mode", null);
+        Integer stepBudget = parseOptionalStepBudget(body.get("step_budget"));
+        Double timeBudget = parseOptionalTimeBudget(body);
+        String budgetMode;
+        if ("steps".equalsIgnoreCase(rawMode)) {
+            budgetMode = "steps";
+        } else if ("time".equalsIgnoreCase(rawMode)) {
+            budgetMode = "time";
+        } else if (stepBudget != null && timeBudget == null) {
+            budgetMode = "steps";
+        } else {
+            budgetMode = "time";
+        }
 
         List<Simulator.BotSpec> specs = new ArrayList<>();
         List<String> champIds = new ArrayList<>();
@@ -633,7 +665,8 @@ public final class ArenaServer {
         int effCount = mirror ? 2 : specs.size();
         int pairs = effCount >= 2 ? (effCount * (effCount - 1)) / 2 : 0;
         return new ParsedTournamentRequest(
-                championship, specs, champIds, matchesPerPair, workers, seed, maxRounds, saveReplays, timeBudget, pairs * matchesPerPair, mirror
+                championship, specs, champIds, matchesPerPair, workers, seed, maxRounds, saveReplays,
+                budgetMode, timeBudget, stepBudget, pairs * matchesPerPair, mirror
         );
     }
 
@@ -647,9 +680,12 @@ public final class ArenaServer {
         Simulator.TournamentReport report = pr.championship
                 ? ChampionshipSimulator.runChampionshipTournament(
                         pr.championshipBotIds, pr.matchesPerPair, pr.workers, pr.seed, pr.maxRounds,
-                        pr.saveReplays, Config.REPLAY_DIR, Config.TOURNAMENT_DIR, null)
+                        pr.saveReplays, Config.REPLAY_DIR, Config.TOURNAMENT_DIR,
+                        pr.budgetMode, pr.timeBudget, pr.stepBudget, null)
                 : Simulator.runTournament(
-                        pr.specs, pr.matchesPerPair, pr.workers, pr.seed, pr.maxRounds, pr.saveReplays, Config.REPLAY_DIR, pr.timeBudget);
+                        pr.specs, pr.matchesPerPair, pr.workers, pr.seed, pr.maxRounds, pr.saveReplays,
+                        Config.REPLAY_DIR, Config.TOURNAMENT_DIR,
+                        pr.budgetMode, pr.timeBudget, pr.stepBudget, null);
         res.sendJson(200, report.toApiMap());
     }
 
@@ -676,10 +712,12 @@ public final class ArenaServer {
                 Simulator.TournamentReport report = pr.championship
                         ? ChampionshipSimulator.runChampionshipTournament(
                                 pr.championshipBotIds, pr.matchesPerPair, pr.workers, pr.seed, pr.maxRounds,
-                                pr.saveReplays, Config.REPLAY_DIR, Config.TOURNAMENT_DIR, listener)
+                                pr.saveReplays, Config.REPLAY_DIR, Config.TOURNAMENT_DIR,
+                                pr.budgetMode, pr.timeBudget, pr.stepBudget, listener)
                         : Simulator.runTournament(
                                 pr.specs, pr.matchesPerPair, pr.workers, pr.seed, pr.maxRounds,
-                                pr.saveReplays, Config.REPLAY_DIR, Config.TOURNAMENT_DIR, pr.timeBudget, listener);
+                                pr.saveReplays, Config.REPLAY_DIR, Config.TOURNAMENT_DIR,
+                                pr.budgetMode, pr.timeBudget, pr.stepBudget, listener);
                 job.completed = report.totalMatches();
                 job.elapsedSec = report.elapsedSec();
                 job.result = report.toApiMap();
@@ -705,11 +743,25 @@ public final class ArenaServer {
         return def;
     }
 
-    private static Double parseOptionalBudget(Map<String, Object> m) {
-        if (m.containsKey("step_budget") && m.get("step_budget") != null) {
-            Double fromSteps = parseOptionalStepsAsSec(m.get("step_budget"));
-            if (fromSteps != null) return fromSteps;
+    private static Integer parseOptionalStepBudget(Object raw) {
+        if (raw == null) return null;
+        int steps;
+        if (raw instanceof Number n) {
+            steps = n.intValue();
+        } else {
+            String s = String.valueOf(raw).trim();
+            if (s.isEmpty()) return null;
+            try {
+                steps = Integer.parseInt(s);
+            } catch (NumberFormatException e) {
+                return null;
+            }
         }
+        if (steps <= 0) return null;
+        return Math.min(200_000, Math.max(400, steps));
+    }
+
+    private static Double parseOptionalTimeBudget(Map<String, Object> m) {
         Object v = m.containsKey("time_budget") ? m.get("time_budget") : m.get("budget");
         if (v == null) return null;
         double d;

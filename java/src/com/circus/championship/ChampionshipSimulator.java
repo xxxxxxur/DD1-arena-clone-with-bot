@@ -57,9 +57,32 @@ public final class ChampionshipSimulator {
             int maxRounds,
             boolean recordSampleReplay
     ) {
+        return runSingleSeries(bot0Id, bot1Id, seed, maxRounds, recordSampleReplay, "time", null, null);
+    }
+
+    public static SeriesResult runSingleSeries(
+            String bot0Id,
+            String bot1Id,
+            long seed,
+            int maxRounds,
+            boolean recordSampleReplay,
+            String budgetMode,
+            Double timeBudgetSec,
+            Integer stepBudget
+    ) {
         long tStart = System.nanoTime();
-        ChampionshipBot bot0 = ChampionshipRegistry.create(bot0Id, null, seed ^ 0x1111L);
-        ChampionshipBot bot1 = ChampionshipRegistry.create(bot1Id, null, seed ^ 0x2222L);
+        boolean isStepMode = "steps".equalsIgnoreCase(budgetMode);
+        Integer effSteps = isStepMode
+                ? (stepBudget != null && stepBudget > 0 ? stepBudget : 5000)
+                : null;
+        Double effTime = !isStepMode
+                ? (timeBudgetSec != null && timeBudgetSec > 0 ? timeBudgetSec : ChampionshipBot.CHAMPIONSHIP_BUDGET_SEC)
+                : 15.0;
+        long actionTimeoutMs = isStepMode
+                ? 15_000L
+                : Math.max(100L, Math.round(effTime * 1000.0));
+        ChampionshipBot bot0 = ChampionshipRegistry.create(bot0Id, null, seed ^ 0x1111L, effTime, effSteps);
+        ChampionshipBot bot1 = ChampionshipRegistry.create(bot1Id, null, seed ^ 0x2222L, effTime, effSteps);
         try {
             DraftState draft = new DraftState();
             SplittableRandom rng = new SplittableRandom(seed ^ 0x55AA55AAL);
@@ -123,7 +146,7 @@ public final class ChampionshipSimulator {
                             ? engine.getObservation(active) : engine.getActionObservation(active);
                     ChampionshipTimeoutExecutor.TimedActionResult res =
                             ChampionshipTimeoutExecutor.chooseActionWithTimeout(
-                                    cur, obs, engine, ChampionshipBot.CHAMPIONSHIP_TIMEOUT_MS, rng);
+                                    cur, obs, engine, actionTimeoutMs, rng);
                     if (res.timedOut()) timeouts[active]++;
 
                     List<CombatEvent> evs = engine.step(res.action());
@@ -215,6 +238,26 @@ public final class ChampionshipSimulator {
             Path tournamentDir,
             Simulator.ProgressListener progressListener
     ) {
+        return runChampionshipTournament(
+                botIds, seriesPerPair, workers, seed, maxRounds, saveReplays, replayDir, tournamentDir,
+                "time", null, null, progressListener
+        );
+    }
+
+    public static Simulator.TournamentReport runChampionshipTournament(
+            List<String> botIds,
+            int seriesPerPair,
+            int workers,
+            long seed,
+            int maxRounds,
+            int saveReplays,
+            Path replayDir,
+            Path tournamentDir,
+            String budgetMode,
+            Double timeBudgetSec,
+            Integer stepBudget,
+            Simulator.ProgressListener progressListener
+    ) {
         long t0 = System.nanoTime();
         List<String> effective = new ArrayList<>();
         for (String id : botIds) {
@@ -272,7 +315,10 @@ public final class ChampionshipSimulator {
                             participants.get(b),
                             task.matchSeed,
                             maxRounds,
-                            task.recordReplay
+                            task.recordReplay,
+                            budgetMode,
+                            timeBudgetSec,
+                            stepBudget
                     );
                     results[task.idx] = sr;
                     int done = doneCounter.incrementAndGet();
@@ -439,7 +485,13 @@ public final class ChampionshipSimulator {
                 Path out = tournamentDir.resolve(tid + ".json");
                 Map<String, Object> full = report.toFullReportMap();
                 full.put("championship_mode", true);
-                full.put("bot_budget_sec", ChampionshipBot.CHAMPIONSHIP_BUDGET_SEC);
+                boolean isStepMode = "steps".equalsIgnoreCase(budgetMode);
+                full.put("budget_mode", isStepMode ? "steps" : "time");
+                if (isStepMode) {
+                    full.put("step_budget", stepBudget != null && stepBudget > 0 ? stepBudget : 5000);
+                } else {
+                    full.put("bot_budget_sec", timeBudgetSec != null && timeBudgetSec > 0 ? timeBudgetSec : ChampionshipBot.CHAMPIONSHIP_BUDGET_SEC);
+                }
                 Files.writeString(out, Json.stringify(full), StandardCharsets.UTF_8);
                 reportPath = out.toString();
             } catch (Exception ignored) {}
