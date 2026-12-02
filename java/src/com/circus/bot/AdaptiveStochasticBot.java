@@ -320,7 +320,8 @@ public final class AdaptiveStochasticBot extends AbstractBot {
                     baseCfg.dynamicBudget(), baseCfg.fullTaskScheduler(),
                     baseCfg.initialPoolSize(), baseCfg.maxPoolSize(),
                     deepMaxDepth, foldAoeHighHp,
-                    baseCfg.complete3PlyFirst(), baseCfg.wideFrontPlies()
+                    baseCfg.complete3PlyFirst(), baseCfg.wideFrontPlies(),
+                    baseCfg.horizonDecayBeyond6(), baseCfg.deathsDoorBudgetFraction()
             );
             AdaptiveSearchScheduler scheduler = new AdaptiveSearchScheduler(evaluator, deepExtender, cfg);
             SchedulerTelemetry tel = scheduler.search(engine, myTeam, totalBudgetMs, nodeBudget);

@@ -43,7 +43,9 @@ public final class AdaptiveSearchScheduler {
             int maxDeepDepth,
             boolean foldAoeHighHp,
             boolean complete3PlyFirst,
-            int wideFrontPlies
+            int wideFrontPlies,
+            boolean horizonDecayBeyond6,
+            double deathsDoorBudgetFraction
     ) {
         public SchedulerConfig(
                 boolean adaptiveWorldlines, boolean reentrantPool, boolean dynamicBudget,
@@ -51,32 +53,44 @@ public final class AdaptiveSearchScheduler {
                 int maxDeepDepth, boolean foldAoeHighHp
         ) {
             this(adaptiveWorldlines, reentrantPool, dynamicBudget, fullTaskScheduler,
-                    initialPoolSize, maxPoolSize, maxDeepDepth, foldAoeHighHp, false, 0);
+                    initialPoolSize, maxPoolSize, maxDeepDepth, foldAoeHighHp, false, 0, false, 0.0);
+        }
+
+        public SchedulerConfig(
+                boolean adaptiveWorldlines, boolean reentrantPool, boolean dynamicBudget,
+                boolean fullTaskScheduler, int initialPoolSize, int maxPoolSize,
+                int maxDeepDepth, boolean foldAoeHighHp,
+                boolean complete3PlyFirst, int wideFrontPlies
+        ) {
+            this(adaptiveWorldlines, reentrantPool, dynamicBudget, fullTaskScheduler,
+                    initialPoolSize, maxPoolSize, maxDeepDepth, foldAoeHighHp,
+                    complete3PlyFirst, wideFrontPlies, false, 0.0);
         }
 
         /** Ablation B: Adaptive worldline selection + multi-precision Q(a), fixed Top-8, fixed 25/75. */
         public static final SchedulerConfig ABLATION_B_WORLDLINE = new SchedulerConfig(
-                true, false, false, false, 8, 8, 8, true, false, 0
+                true, false, false, false, 8, 8, 8, true, false, 0, false, 0.0
         );
         /** Ablation C: Re-entrant root action pool (progressive widening, no hardcoded categories). */
         public static final SchedulerConfig ABLATION_C_REENTRANT = new SchedulerConfig(
-                true, true, false, false, 8, 14, 8, true, false, 0
+                true, true, false, false, 8, 14, 8, true, false, 0, false, 0.0
         );
         /** Ablation D: Dynamic Tier-1 / Tier-2 budget allocation based on root gap & uncertainty. */
         public static final SchedulerConfig ABLATION_D_DYNAMIC_BUDGET = new SchedulerConfig(
-                true, true, true, false, 8, 14, 8, true, false, 0
+                true, true, true, false, 8, 14, 8, true, false, 0, false, 0.0
         );
         /** Ablation E: Full adaptive scheduler dynamically dispatching WIDEN / REFINE / DEEPEN / VERIFY. */
         public static final SchedulerConfig ABLATION_E_FULL_SCHEDULER = new SchedulerConfig(
-                true, true, true, true, 8, 14, 8, true, false, 0
+                true, true, true, true, 8, 14, 8, true, false, 0, false, 0.0
         );
         /**
          * Near-complete 3-ply front-end (Ply 1 = 100% root, Ply 2 = 100% all enemy replies,
-         * Ply 3 = wide 14+ move coverage, zero LMR) + spillover aggressively tapered deep
-         * planning (Ply 4 -> 6 -> 8 -> 10 -> 12 -> 14 -> 16) for long-horizon games!
+         * Ply 3 = wide 14+ move coverage, zero LMR) + dedicated Death's Door worldline budget
+         * (25% when DD is active: heal/execute/guard/stun) + spillover long-horizon planning
+         * (Ply 4..16) with exponential score weight decay beyond 6 plies!
          */
         public static final SchedulerConfig COMPLETE_3_THEN_DEEP = new SchedulerConfig(
-                true, false, false, false, 8, 8, 16, true, true, 1
+                true, false, false, false, 8, 8, 16, true, true, 1, true, 0.20
         );
     }
 
@@ -107,6 +121,8 @@ public final class AdaptiveSearchScheduler {
         public final Action action;
         public final double bonusSign;
         public final List<WorldlineState> worldlines;
+        public final double ddRootBonus;
+        public final boolean hasDeathsDoorWorldline;
         public ModelFidelity fidelity;
         public boolean inActivePool;
         public boolean widenedChecked;
@@ -119,11 +135,21 @@ public final class AdaptiveSearchScheduler {
                 Action action,
                 double bonusSign,
                 List<WorldlineState> worldlines,
-                ModelFidelity fidelity
+                ModelFidelity fidelity,
+                double ddRootBonus
         ) {
             this.action = action;
             this.bonusSign = bonusSign;
             this.worldlines = worldlines;
+            this.ddRootBonus = ddRootBonus;
+            boolean anyDdWl = false;
+            for (int i = 0, n = worldlines.size(); i < n; i++) {
+                if (worldlines.get(i).deathsDoorWorldline) {
+                    anyDdWl = true;
+                    break;
+                }
+            }
+            this.hasDeathsDoorWorldline = anyDdWl;
             this.fidelity = fidelity;
             this.inActivePool = false;
             this.widenedChecked = false;
@@ -134,18 +160,20 @@ public final class AdaptiveSearchScheduler {
 
         /**
          * Exact multi-precision value aggregation across ALL worldlines (full probability mass):
-         * {@code Q(a) = Σ p_i * (V_{d_i}(s_i) + bonusSign * foldedAoeBonus_i)}.
+         * {@code Q(a) = Σ p_i * (V_eff(s_i) + bonusSign * foldedAoeBonus_i)}.
          *
          * Applies {@code depth0CalibrationOffset} (the empirically observed mean shift from
          * depth-0 to depth-2 across searched worldlines) to unsearched non-terminal depth-0
          * worldlines so depth-0 optimism never biases comparisons against depth-2+ candidates!
+         * When {@code horizonDecay} is true, worldlines deepened beyond 6 plies smoothly decay
+         * their long-horizon delta relative to their near-horizon ({@code d <= 6}) anchor.
          */
-        public void recompute(double depth0CalibrationOffset) {
+        public void recompute(double depth0CalibrationOffset, boolean horizonDecay) {
             double q = 0.0;
             double unc = 0.0;
             for (int i = 0, n = worldlines.size(); i < n; i++) {
                 WorldlineState w = worldlines.get(i);
-                double v = w.currentValue.value();
+                double v = w.effectiveValue(horizonDecay);
                 if (!w.isTerminal() && w.depthSearched == 0) {
                     v += depth0CalibrationOffset;
                 }
@@ -156,8 +184,12 @@ public final class AdaptiveSearchScheduler {
             this.totalUncertainty = unc;
         }
 
+        public void recompute(double depth0CalibrationOffset) {
+            recompute(depth0CalibrationOffset, false);
+        }
+
         public void recompute() {
-            recompute(0.0);
+            recompute(0.0, false);
         }
 
         public double totalProbabilityMass() {
@@ -237,6 +269,7 @@ public final class AdaptiveSearchScheduler {
             }
         }
         List<ActionCandidate> all = new ArrayList<>(legal.size());
+        boolean ddSituationActive = false;
         for (int i = 0, n = legal.size(); i < n; i++) {
             Action a = legal.get(i);
             if (hasNonPass && ("PASS".equals(a.kind) || "SURRENDER".equals(a.kind))) continue;
@@ -245,8 +278,16 @@ public final class AdaptiveSearchScheduler {
             for (WeightedOutcome o : tr.outcomes()) {
                 wls.add(new WorldlineState(engine, o, myTeam, evaluator, initFidelity));
             }
-            all.add(new ActionCandidate(a, bonusSign, wls, initFidelity));
+            double ddRootBonus = CircusSearchBot.deathsDoorDecisiveBonus(engine, activeTeam, a);
+            ActionCandidate cand = new ActionCandidate(a, bonusSign, wls, initFidelity, ddRootBonus);
+            if (cand.hasDeathsDoorWorldline || ddRootBonus > 0.0) {
+                ddSituationActive = true;
+            }
+            all.add(cand);
         }
+
+        boolean useHorizonDecay = config.horizonDecayBeyond6();
+        boolean runDdPhase = ddSituationActive && config.deathsDoorBudgetFraction() > 0.0;
 
         // Order all legal actions by Exact-1 multi-precision Q(a)
         all.sort((a, b) -> Double.compare(b.aggregateQ, a.aggregateQ));
@@ -255,7 +296,7 @@ public final class AdaptiveSearchScheduler {
         // Initialize active pool:
         // In COMPLETE_3_THEN_DEEP mode, Phase 1 widens root coverage across almost ALL legal actions
         // (up to 32 actions at >=30k steps, 20 at >=15k, 12 at >=5k) at full-coverage 3-ply first,
-        // then narrows to Top-8 3-ply survivors for Phase 2 spillover deep search!
+        // then narrows to Top-8 3-ply survivors (+ protected decisive DD moves) for Phase 1.5 & Phase 2!
         int phase1PoolSize;
         if (config.complete3PlyFirst()) {
             int cap = (!nodeMode || totalNodeBudget >= 30_000) ? 32
@@ -264,10 +305,22 @@ public final class AdaptiveSearchScheduler {
         } else {
             phase1PoolSize = Math.min(config.initialPoolSize(), all.size());
         }
-        List<ActionCandidate> activePool = new ArrayList<>(Math.max(phase1PoolSize, config.maxPoolSize()));
+        List<ActionCandidate> activePool = new ArrayList<>(Math.max(phase1PoolSize + 4, config.maxPoolSize()));
         for (int i = 0; i < phase1PoolSize; i++) {
             all.get(i).inActivePool = true;
             activePool.add(all.get(i));
+        }
+        // Ensure decisive DD actions (heal/execute/guard/stun) outside top phase1PoolSize are still evaluated
+        if (runDdPhase && phase1PoolSize < all.size()) {
+            int addedDd = 0;
+            for (int i = phase1PoolSize, n = all.size(); i < n && addedDd < 4; i++) {
+                ActionCandidate c = all.get(i);
+                if (c.ddRootBonus >= 420.0) {
+                    c.inActivePool = true;
+                    activePool.add(c);
+                    addedDd++;
+                }
+            }
         }
 
         // Prepare shared TT & killer tables once for this root turn
@@ -284,13 +337,15 @@ public final class AdaptiveSearchScheduler {
         double depth0CalOffset = 0.0;
 
         // 2. Phase 1: Initial parity-consistent depth-2 sweep (= 3 ply total: Root + Ply 2 + Ply 3!)
-        // In COMPLETE_3_THEN_DEEP mode, uses wideFrontPlies=2 (zero beam drops & zero LMR on Ply 2-3)
-        // capped at 65% of total budget so remaining >= 35% spills over to Phase 2 deep search!
+        // Keeps full 60% Phase-1 3-ply coverage when DD is active (60% Phase 1 + 20% DD + 20% Long-Horizon),
+        // or 65% Phase 1 + 35% Long-Horizon when no DD is active.
+        double ddFrac = runDdPhase ? Math.min(0.30, Math.max(0.0, config.deathsDoorBudgetFraction())) : 0.0;
+        double phase1Frac = runDdPhase ? Math.max(0.55, 0.65 - ddFrac * 0.25) : 0.65;
         int phase1NodeCap = (config.complete3PlyFirst() && nodeMode)
-                ? Math.max(1000, (int) (totalNodeBudget * 0.65))
+                ? Math.max(1000, (int) (totalNodeBudget * phase1Frac))
                 : totalNodeBudget;
         long phase1DeadlineNs = (config.complete3PlyFirst() && !nodeMode)
-                ? (t0 + (long) ((deadlineNs - t0) * 0.65))
+                ? (t0 + (long) ((deadlineNs - t0) * phase1Frac))
                 : deadlineNs;
 
         for (int i = 0; i < activePool.size() && !isBudgetExhausted(nodeMode, phase1NodeCap, phase1DeadlineNs); i++) {
@@ -323,17 +378,93 @@ public final class AdaptiveSearchScheduler {
         // Clamp depth0CalOffset to moderate range so a single terminal swing never skews unsearched tails
         depth0CalOffset = Math.max(-350.0, Math.min(350.0, depth0CalOffset));
         for (ActionCandidate c : activePool) {
-            c.recompute(depth0CalOffset);
+            c.recompute(depth0CalOffset, useHorizonDecay);
         }
 
-        // After Phase 1 near-complete 3-ply sweep, narrow to Top-8 true 3-ply survivors for Phase 2 deep search!
+        // After Phase 1 near-complete 3-ply sweep, narrow to Top-8 true 3-ply survivors for Phase 1.5 / Phase 2!
+        // When DD is active, retain up to 4 decisive DD candidates (heal/execute/guard/stun) within a safe margin.
         if (config.complete3PlyFirst() && activePool.size() > config.initialPoolSize()) {
             activePool.sort((a, b) -> Double.compare(b.aggregateQ, a.aggregateQ));
             int keep = config.initialPoolSize();
+            List<ActionCandidate> protectedDd = null;
+            if (runDdPhase) {
+                double cutoffQ = activePool.get(keep - 1).aggregateQ - 650.0;
+                protectedDd = new ArrayList<>(4);
+                for (int i = keep; i < activePool.size() && protectedDd.size() < 4; i++) {
+                    ActionCandidate c = activePool.get(i);
+                    if (c.ddRootBonus >= 420.0 && c.aggregateQ >= cutoffQ) {
+                        protectedDd.add(c);
+                    }
+                }
+            }
             for (int i = keep; i < activePool.size(); i++) {
                 activePool.get(i).inActivePool = false;
             }
             activePool.subList(keep, activePool.size()).clear();
+            if (protectedDd != null) {
+                for (ActionCandidate c : protectedDd) {
+                    c.inActivePool = true;
+                    activePool.add(c);
+                }
+            }
+        }
+
+        // 2.5. Phase 1.5: Dedicated Death's Door Worldline Search (within 6-ply full-weight horizon)
+        // Deepens Death's Door worldlines breadth-first by depth (d=4 then d=6) across top
+        // candidates and decisive DD moves (heal, execute, guard, stun) so contenders are compared
+        // at balanced depths without optimism skew!
+        if (runDdPhase && !isBudgetExhausted(nodeMode, totalNodeBudget, deadlineNs)) {
+            int ddNodesAllowed = nodeMode ? Math.max(400, (int) (totalNodeBudget * ddFrac)) : 0;
+            int ddNodeCap = nodeMode ? Math.min(totalNodeBudget, deepExtender.getNodesVisited() + ddNodesAllowed) : 0;
+            long ddTimeAllowedNs = !nodeMode ? (long) ((deadlineNs - t0) * ddFrac) : 0L;
+            long ddDeadlineNs = !nodeMode ? Math.min(deadlineNs, System.nanoTime() + ddTimeAllowedNs) : deadlineNs;
+
+            for (int targetDd = 4; targetDd <= WorldlineState.HORIZON_FULL_WEIGHT_DEPTH; targetDd += 2) {
+                if (isBudgetExhausted(nodeMode, ddNodeCap, ddDeadlineNs)) break;
+                activePool.sort((a, b) -> Double.compare(b.aggregateQ, a.aggregateQ));
+                double bestQ = activePool.get(0).aggregateQ;
+                int limit = Math.min(activePool.size(), targetDd == 4 ? 6 : 4);
+                boolean aborted = false;
+                for (int i = 0; i < limit && !aborted; i++) {
+                    if (isBudgetExhausted(nodeMode, ddNodeCap, ddDeadlineNs)) break;
+                    ActionCandidate c = activePool.get(i);
+                    double gap = Math.max(0.0, bestQ - c.aggregateQ);
+                    if (i >= 3 && gap > 750.0 && c.ddRootBonus < 420.0) continue;
+                    // Deepen up to 2 highest-priority DD worldlines per candidate at this depth
+                    int doneForCand = 0;
+                    for (int pass = 0; pass < 2 && doneForCand < 2; pass++) {
+                        if (isBudgetExhausted(nodeMode, ddNodeCap, ddDeadlineNs)) {
+                            aborted = true;
+                            break;
+                        }
+                        WorldlineState bestW = null;
+                        double bestP = 0.0;
+                        for (int j = 0, wn = c.worldlines.size(); j < wn; j++) {
+                            WorldlineState w = c.worldlines.get(j);
+                            if (w.isTerminal() || !w.deathsDoorWorldline || w.ddDepthSearched >= targetDd) continue;
+                            double p = w.ddSearchPriority(targetDd);
+                            if (p > bestP) {
+                                bestP = p;
+                                bestW = w;
+                            }
+                        }
+                        if (bestW == null) break;
+                        long ts = System.nanoTime();
+                        boolean ok = deepenDeathsDoorWorldline(bestW, myTeam, targetDd, ddDeadlineNs, ddNodeCap, c.fidelity);
+                        verifyMs += (System.nanoTime() - ts) / 1_000_000.0;
+                        verifyTasks++;
+                        if (ok) {
+                            doneForCand++;
+                            if (bestW.probability < 0.20) lowProbDeepened++;
+                            c.recompute(depth0CalOffset, useHorizonDecay);
+                        } else {
+                            aborted = true;
+                            break;
+                        }
+                    }
+                }
+                if (aborted) break;
+            }
         }
 
         // 3. Main Adaptive Budget-Allocation Loop until budget exhausted
@@ -373,7 +504,7 @@ public final class AdaptiveSearchScheduler {
                             depth0CalOffset = depth2ShiftSum / depth2ShiftCount;
                         }
                     }
-                    c.recompute(depth0CalOffset);
+                    c.recompute(depth0CalOffset, useHorizonDecay);
                     int topHalfIdx = Math.min(3, activePool.size() - 1);
                     double reentryBar = activePool.get(topHalfIdx).aggregateQ - 40.0;
                     if (c.aggregateQ >= reentryBar) {
@@ -390,7 +521,7 @@ public final class AdaptiveSearchScheduler {
                     int nextD = Math.max(2, nextEvenDepth(w.depthSearched, config.maxDeepDepth()));
                     boolean ok = deepenWorldline(w, myTeam, nextD, deadlineNs, totalNodeBudget, c.fidelity);
                     if (ok && w.probability < 0.20) lowProbDeepened++;
-                    c.recompute(depth0CalOffset);
+                    c.recompute(depth0CalOffset, useHorizonDecay);
                     verifyMs += (System.nanoTime() - ts) / 1_000_000.0;
                     verifyTasks++;
                     if (!ok) break;
@@ -407,7 +538,7 @@ public final class AdaptiveSearchScheduler {
                     int nextD = nextEvenDepth(w.depthSearched, config.maxDeepDepth());
                     boolean ok = deepenWorldline(w, myTeam, nextD, deadlineNs, totalNodeBudget, c.fidelity);
                     if (ok && w.probability < 0.20) lowProbDeepened++;
-                    c.recompute(depth0CalOffset);
+                    c.recompute(depth0CalOffset, useHorizonDecay);
                     deepenMs += (System.nanoTime() - ts) / 1_000_000.0;
                     deepenTasks++;
                     if (!ok) break;
@@ -417,7 +548,7 @@ public final class AdaptiveSearchScheduler {
 
         // Final calibrated recompute across active pool
         for (ActionCandidate c : activePool) {
-            c.recompute(depth0CalOffset);
+            c.recompute(depth0CalOffset, useHorizonDecay);
         }
         activePool.sort((a, b) -> Double.compare(b.aggregateQ, a.aggregateQ));
         ActionCandidate winner = activePool.get(0);
@@ -556,7 +687,7 @@ public final class AdaptiveSearchScheduler {
 
             for (int j = 0, wn = c.worldlines.size(); j < wn; j++) {
                 WorldlineState w = c.worldlines.get(j);
-                double p = w.deepenPriority(config.maxDeepDepth()) * compWeight;
+                double p = w.deepenPriority(config.maxDeepDepth(), config.horizonDecayBeyond6()) * compWeight;
                 if (p > bestScore) {
                     bestScore = p;
                     bestC = c;
@@ -625,6 +756,35 @@ public final class AdaptiveSearchScheduler {
     }
 
     /**
+     * Deepens a Death's Door worldline using dedicated DD-focused search (prioritizing DD heal,
+     * execute, guard, guard-break, stun, and cross-round DD quiescence within the 6-ply horizon).
+     */
+    private boolean deepenDeathsDoorWorldline(
+            WorldlineState w,
+            int myTeam,
+            int targetDepth,
+            long deadlineNs,
+            int totalNodeBudget,
+            ModelFidelity fidelity
+    ) {
+        if (w.isTerminal() || targetDepth <= w.ddDepthSearched) return false;
+        long ts = System.nanoTime();
+        int nodesBefore = deepExtender.getNodesVisited();
+        ArenaEngine child = w.outcome.engine();
+        int dEff = child.state.lockedActorUid != null ? (targetDepth + 1) : targetDepth;
+        double v = deepExtender.probeAtDepth(child, myTeam, dEff, -1e12, 1e12, deadlineNs, totalNodeBudget, 0, false, true);
+        double costMetric = (totalNodeBudget > 0)
+                ? Math.max(1.0, (deepExtender.getNodesVisited() - nodesBefore) / 100.0)
+                : (System.nanoTime() - ts) / 1_000_000.0;
+        if (Double.isNaN(v)) {
+            return false;
+        }
+        w.ddDepthSearched = Math.max(w.ddDepthSearched, targetDepth);
+        w.updateEstimate(SearchValue.heuristicDeep(v, targetDepth, fidelity), costMetric);
+        return true;
+    }
+
+    /**
      * REFINE task: upgrades an action's transition model from {@code STRUCTURAL_AOE_FOLDED}
      * to {@code AOE_FOLDED} (full discrete damage/heal PMF), transferring existing deep estimates
      * for matching canonical states and initializing new split states cleanly.
@@ -663,7 +823,7 @@ public final class AdaptiveSearchScheduler {
         c.worldlines.clear();
         c.worldlines.addAll(upgraded);
         c.fidelity = finerCfg.modelFidelity();
-        c.recompute(depth0CalOffset);
+        c.recompute(depth0CalOffset, config.horizonDecayBeyond6());
     }
 
     private static int nextEvenDepth(int currentDepth, int maxDepth) {

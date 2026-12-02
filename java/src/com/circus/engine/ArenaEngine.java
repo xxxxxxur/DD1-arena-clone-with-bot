@@ -2008,14 +2008,17 @@ public final class ArenaEngine {
         double stressRes = computeEffectiveStats(target, null, "", scratchStatsC).values[StatKey.STRESS_RES];
         int amt = Math.max(1, pyRound(rawAmount * (1.0 - stressRes / 100.0)));
         int prev = target.stress;
-        target.stress = Math.min(MAX_STRESS, target.stress + amt);
+        boolean triggersResolve = prev < RESOLVE_CHECK_STRESS
+                && (prev + amt) >= RESOLVE_CHECK_STRESS
+                && target.traitId == null;
+        target.stress = triggersResolve ? RESOLVE_CHECK_STRESS : Math.min(MAX_STRESS, prev + amt);
         if (events != null) {
             events.add(new CombatEvent("STRESS", mapOf(
                     "unit_uid", target.uid, "amount", amt, "stress", target.stress, "source", source
             )));
         }
 
-        if (prev < RESOLVE_CHECK_STRESS && target.stress >= RESOLVE_CHECK_STRESS && target.traitId == null) {
+        if (triggersResolve) {
             triggerResolveCheck(target, events);
         }
         if (target.stress >= MAX_STRESS) {
@@ -2048,6 +2051,7 @@ public final class ArenaEngine {
                 m.put("name_en", tdef.nameEn);
                 m.put("name_zh", tdef.nameZh);
                 m.put("is_virtue", false);
+                m.put("stress", unit.stress);
                 m.put("bark_en", tdef.barksEn.length > 0 ? tdef.barksEn[0] : "");
                 m.put("bark_zh", tdef.barksZh.length > 0 ? tdef.barksZh[0] : "");
                 events.add(new CombatEvent("RESOLVE_CHECK", m));

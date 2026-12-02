@@ -57,6 +57,7 @@ uniform float uBloomIntensity;
 uniform float uCaAmount;
 uniform float uGrainAmount;
 uniform float uDeathblowMix;
+uniform float uBwMix;
 uniform float uTime;
 varying vec2 vUv;
 
@@ -75,16 +76,40 @@ void main() {
 
   vec3 col;
   if (uCaAmount > 0.0001) {
-    col.r = texture2D(uScene, clamp(vUv + caShift, 0.0, 1.0)).r;
-    col.g = texture2D(uScene, vUv).g;
-    col.b = texture2D(uScene, clamp(vUv - caShift, 0.0, 1.0)).b;
+    // Authentic CMYK print-plate misregistration (Cyan, Magenta, Yellow plates shifted radially; Key black anchored!)
+    vec2 shiftC = caShift * vec2(1.0, 0.32);
+    vec2 shiftM = vec2(-caShift.x * 0.85, caShift.y * 0.72);
+    vec2 shiftY = vec2(caShift.x * 0.22, -caShift.y * 1.05);
+
+    vec3 sC = texture2D(uScene, clamp(vUv + shiftC, 0.0, 1.0)).rgb;
+    vec3 sM = texture2D(uScene, clamp(vUv + shiftM, 0.0, 1.0)).rgb;
+    vec3 sY = texture2D(uScene, clamp(vUv + shiftY, 0.0, 1.0)).rgb;
+    vec3 sK = texture2D(uScene, vUv).rgb;
+
+    float kC = 1.0 - max(sC.r, max(sC.g, sC.b));
+    float kM = 1.0 - max(sM.r, max(sM.g, sM.b));
+    float kY = 1.0 - max(sY.r, max(sY.g, sY.b));
+    float K  = 1.0 - max(sK.r, max(sK.g, sK.b));
+
+    float C = (1.0 - sC.r - kC) / max(0.001, 1.0 - kC);
+    float M = (1.0 - sM.g - kM) / max(0.001, 1.0 - kM);
+    float Y = (1.0 - sY.b - kY) / max(0.001, 1.0 - kY);
+
+    col = (1.0 - vec3(C, M, Y)) * (1.0 - K);
   } else {
     col = texture2D(uScene, vUv).rgb;
   }
 
-  // Soft-additive Bloom (extra punch on white-hot victim/FX/particles during Deathblow)
+  // Spray-painted / airbrushed stipple Bloom (cohesive bright core, grainy aerosol-stippled outer halo!)
   vec3 bloom = texture2D(uBloom, vUv).rgb;
-  col += bloom * uBloomIntensity * (1.0 - col * (0.25 - uDeathblowMix * 0.20));
+  if (uBloomIntensity > 0.0005) {
+    float bLuma = dot(bloom, vec3(0.299, 0.587, 0.114));
+    float sp1 = hash12(floor(gl_FragCoord.xy * 0.42));
+    float sp2 = hash12(floor(gl_FragCoord.xy * 0.21) + vec2(17.3, 31.7));
+    float sprayGrain = sp1 * 0.62 + sp2 * 0.38;
+    float sprayMask = mix(0.42, 1.34, smoothstep(0.16, 0.78, sprayGrain + bLuma * 0.58));
+    col += bloom * sprayMask * uBloomIntensity * (1.0 - col * (0.25 - uDeathblowMix * 0.20));
+  }
 
   // Deathblow 3-Tone Impact-Frame Polish: keep black attacker pure black, push white highlights pure white & reds vivid!
   if (uDeathblowMix > 0.005) {
@@ -100,6 +125,13 @@ void main() {
     float luma = dot(col, vec3(0.299, 0.587, 0.114));
     float mask = 1.0 - smoothstep(0.55, 1.0, luma) * 0.55;
     col += n * uGrainAmount * mask;
+  }
+
+  // Smooth fade to dramatic high-contrast black-and-white (match-ending Deathblow outro)
+  if (uBwMix > 0.005) {
+    float bwLuma = dot(col, vec3(0.299, 0.587, 0.114));
+    float bwContrast = clamp((bwLuma - 0.5) * 1.18 + 0.46, 0.0, 1.0);
+    col = mix(col, vec3(bwContrast), uBwMix);
   }
 
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -187,6 +219,7 @@ export class PostProcessor {
       caAmount: gl.getUniformLocation(this.progComp, "uCaAmount"),
       grainAmount: gl.getUniformLocation(this.progComp, "uGrainAmount"),
       deathblowMix: gl.getUniformLocation(this.progComp, "uDeathblowMix"),
+      bwMix: gl.getUniformLocation(this.progComp, "uBwMix"),
       time: gl.getUniformLocation(this.progComp, "uTime"),
     };
 
@@ -256,6 +289,7 @@ export class PostProcessor {
     const caAmount = opts.caAmount ?? 0.0065;
     const grainAmount = opts.grainAmount ?? 0.032;
     const deathblowMix = opts.deathblowMix ?? 0.0;
+    const bwMix = opts.bwMix ?? 0.0;
     const time = opts.time ?? 0;
 
     // Upload 2D scene canvas to GPU texture (flipped Y so vUv=(0,0) is bottom-left)
@@ -322,6 +356,7 @@ export class PostProcessor {
     gl.uniform1f(this.uComp.caAmount, caAmount);
     gl.uniform1f(this.uComp.grainAmount, grainAmount);
     gl.uniform1f(this.uComp.deathblowMix, deathblowMix);
+    gl.uniform1f(this.uComp.bwMix, bwMix);
     gl.uniform1f(this.uComp.time, time);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 

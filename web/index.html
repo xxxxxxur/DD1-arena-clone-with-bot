@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Darkest Dungeon: The Butcher's Circus — 屠夫马戏团</title>
-  <link rel="stylesheet" href="/static/css/circus.css?v=15" />
+  <link rel="stylesheet" href="/static/css/circus.css?v=17" />
 </head>
 <body>
   <div id="app">
@@ -658,22 +658,37 @@
         </div>
       </div>
 
-      <!-- Victory / Defeat Raid Results Overlay (using real arena_victory/defeat_background.png) -->
-      <div id="results-modal" class="modal hidden">
-        <div id="results-card" class="results-card">
-          <h1 id="results-title">VICTORY!</h1>
-          <p id="results-subtitle"></p>
-          <div id="results-stats" class="results-stats"></div>
-          <div class="modal-actions">
-            <button id="btn-next-game" class="btn-gold large hidden">⚔ 进入下一局 BP</button>
-            <button id="btn-rematch" class="btn-crimson large">再来一局 / Rematch</button>
-            <button id="btn-results-lobby" class="btn-gold large">返回马戏团 / Circus Hub</button>
-          </div>
+      <!-- Full-Bleed Theatrical Match Results Poster Overlay (frames the B&W winning Deathblow scene) -->
+      <div id="results-modal" class="results-poster-overlay hidden">
+        <div id="results-card" class="results-poster">
+          <div class="poster-frame" aria-hidden="true"></div>
+
+          <header class="poster-masthead">
+            <div class="poster-eyebrow">
+              <span class="poster-rule"></span>
+              <span id="results-eyebrow-text">THE BUTCHER'S CIRCUS · 血肉马戏团终局战报</span>
+              <span class="poster-rule"></span>
+            </div>
+            <h1 id="results-title" class="win">VICTORY</h1>
+            <p id="results-subtitle" class="poster-subtitle"></p>
+          </header>
+
+          <!-- Center remains open so the B&W DEATH BLOW! tableau serves as the poster centerpiece -->
+          <div class="poster-center-window" aria-hidden="true"></div>
+
+          <footer class="poster-footer">
+            <div id="results-stats" class="poster-stats-band"></div>
+            <div class="modal-actions poster-actions">
+              <button id="btn-next-game" class="btn-gold large hidden">⚔ 进入下一局 BP</button>
+              <button id="btn-rematch" class="btn-crimson large">再来一局 / Rematch</button>
+              <button id="btn-results-lobby" class="btn-gold large">返回马戏团 / Circus Hub</button>
+            </div>
+          </footer>
         </div>
       </div>
     </main>
   </div>
 
-  <script type="module" src="/static/js/main.js?v=40"></script>
+  <script type="module" src="/static/js/main.js?v=59"></script>
 </body>
 </html>

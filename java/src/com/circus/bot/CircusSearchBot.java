@@ -128,6 +128,7 @@ public class CircusSearchBot extends AbstractBot {
     private int nodeBudget = 0; // 0 = use wall-clock timeBudgetSec; > 0 = deterministic node budget!
     private int wideFullCoveragePlies = 0; // > 0 disables beam truncation & LMR for ply <= wideFullCoveragePlies!
     private boolean taperedDeepPruning = false; // Aggressive beam tapering for Ply 4-16+ long-horizon planning
+    private boolean deathsDoorFocused = false; // Dedicated Death's Door worldline mode (heal/execute/guard/stun)
     private boolean timeUp;
     private int nodesVisited;
     private int ttHits;
@@ -1136,6 +1137,9 @@ public class CircusSearchBot extends AbstractBot {
         for (int i = 0; i < n; i++) {
             Action a = legal.get(i);
             double ev = scoreActionEv(engine, a, team, threatCount, maxAllyThreat, anyAllyDd, oppHasCorpse);
+            if (deathsDoorFocused) {
+                ev += deathsDoorDecisiveBonus(engine, team, a);
+            }
             if (ttHint != null && ttHint.equals(a)) ev += 10000.0;
             else if (k0 != null && k0.equals(a)) ev += 120.0;
             else if (k1 != null && k1.equals(a)) ev += 60.0;
@@ -1147,6 +1151,129 @@ public class CircusSearchBot extends AbstractBot {
             }
         }
         return scored;
+    }
+
+    /**
+     * Scores decisive Death's Door plays ("胜负手"): Death's Door heal/rescue, execute/lethal,
+     * guard/guard-break, and stun/disrupt on key threats or healers.
+     * Returns 0.0 when no unit on either side is at Death's Door or critical low HP.
+     */
+    public static double deathsDoorDecisiveBonus(ArenaEngine engine, int team, Action act) {
+        if (act == null || !"SKILL".equals(act.kind)) return 0.0;
+        int opp = 1 - team;
+        boolean allyCritical = false;
+        boolean enemyCritical = false;
+        ArrayList<UnitState> myUnits = engine.state.teams[team];
+        for (int i = 0, n = myUnits.size(); i < n; i++) {
+            UnitState u = myUnits.get(i);
+            if (u.alive && !u.isCorpse && (u.atDeathsDoor || u.hp <= 14)) {
+                allyCritical = true;
+                break;
+            }
+        }
+        ArrayList<UnitState> oppUnits = engine.state.teams[opp];
+        for (int i = 0, n = oppUnits.size(); i < n; i++) {
+            UnitState u = oppUnits.get(i);
+            if (u.alive && !u.isCorpse && (u.atDeathsDoor || u.hp <= 14)) {
+                enemyCritical = true;
+                break;
+            }
+        }
+        if (!allyCritical && !enemyCritical) return 0.0;
+
+        UnitState actor = engine.findUnit(act.actorUid);
+        if (actor == null) return 0.0;
+        SkillDef sdef = actor.heroDef.getSkill(act.skillId);
+        if (sdef == null) return 0.0;
+
+        double bonus = 0.0;
+
+        // 1. 死门治疗 / 救援 (DD Heal, Regen, Cleanse lethal DoT, Aegis, Stealth)
+        boolean isHealSkill = sdef.healMax > 0 || sdef.healPct > 0.0 || sdef.regen != null;
+        boolean isSelfHeal = sdef.selfHealMax > 0 || sdef.selfHealPct > 0.0;
+        if (isSelfHeal || sdef.aegisBlocks > 0 || sdef.stealthRounds > 0) {
+            if (actor.atDeathsDoor && actor.hp <= 0) bonus += 880.0;
+            else if (actor.hp <= 12) bonus += 360.0;
+        }
+        if ("ally".equals(sdef.targetTeam) || "self".equals(sdef.targetTeam)) {
+            for (int i = 0, n = act.targetUids.size(); i < n; i++) {
+                UnitState t = engine.findUnit(act.targetUids.get(i));
+                if (t == null || !t.alive || t.isCorpse) continue;
+                boolean tDd = t.atDeathsDoor && t.hp <= 0;
+                boolean tLow = t.hp <= 12;
+                if (isHealSkill) {
+                    if (tDd) bonus += 980.0;
+                    else if (tLow) bonus += 420.0;
+                }
+                if (sdef.curesBleed || sdef.curesBlight || sdef.partyCleanse) {
+                    if (tDd && !t.dots.isEmpty()) bonus += 520.0;
+                }
+                if (sdef.targetStealthRounds > 0 && t.stealthRounds == 0) {
+                    if (tDd) bonus += 560.0;
+                    else if (tLow) bonus += 240.0;
+                }
+                // 2. 守护 (Guard on DD / low-HP ally)
+                if (sdef.guardRounds > 0 || sdef.guardMeRounds > 0) {
+                    if (tDd) bonus += 920.0;
+                    else if (tLow) bonus += 440.0;
+                }
+            }
+        }
+
+        // 3. 斩杀 / 破守护 / 眩晕 (Execute, Guard-Break, Stun/Disrupt)
+        if ("enemy".equals(sdef.targetTeam)) {
+            for (int i = 0, n = act.targetUids.size(); i < n; i++) {
+                UnitState rawT = engine.findUnit(act.targetUids.get(i));
+                if (rawT == null || !rawT.alive || rawT.isCorpse) continue;
+                UnitState t = rawT;
+                if (!sdef.ignoresGuard && rawT.guardedByUid != null) {
+                    UnitState g = engine.findUnit(rawT.guardedByUid);
+                    if (g != null && g.alive && !g.isCorpse) t = g;
+                }
+                boolean tDd = t.atDeathsDoor && t.hp <= 0;
+                boolean tLow = t.hp <= 14;
+
+                if (sdef.isAttack && sdef.dmgMod > -1.0) {
+                    if (tDd) {
+                        bonus += 980.0 + Math.max(0.0, sdef.deathblowBonus) * 8.0
+                                + (sdef.ignoresGuard ? 160.0 : 0.0)
+                                + (sdef.isFinale ? 200.0 : 0.0);
+                    } else if (tLow) {
+                        bonus += 380.0 + (sdef.isFinale ? 150.0 : 0.0);
+                    }
+                }
+                // 破守护 on a hero guarding a DD/low-HP enemy
+                if (sdef.breaksGuard && t.guardingUid != null) {
+                    UnitState guarded = engine.findUnit(t.guardingUid);
+                    if (guarded != null && guarded.alive && !guarded.isCorpse && (guarded.atDeathsDoor || guarded.hp <= 14)) {
+                        bonus += 780.0;
+                    }
+                }
+                // 眩晕 / 混乱 on unacted enemy (blocks enemy heal/guard/execute!)
+                if ((sdef.stunChance > 0 || sdef.dazeChance > 0) && !t.stunned && !t.actedThisRound) {
+                    bonus += 520.0;
+                    if (tDd) bonus += 240.0;
+                    else if (enemyCritical && hasHealOrGuardSkill(t)) bonus += 260.0;
+                    else if (allyCritical) bonus += 200.0;
+                }
+                // 位移打断 (pull/push/shuffle DD enemy or guarder)
+                if ((sdef.pull > 0 || sdef.push > 0 || sdef.shuffleTarget) && (tDd || enemyCritical)) {
+                    bonus += 220.0;
+                }
+            }
+        }
+        return bonus;
+    }
+
+    private static boolean hasHealOrGuardSkill(UnitState u) {
+        if (u == null || u.heroDef == null || u.equippedSkills == null) return false;
+        for (int i = 0, n = u.equippedSkills.size(); i < n; i++) {
+            SkillDef sd = u.heroDef.getSkill(u.equippedSkills.get(i));
+            if (sd != null && (sd.healMax > 0 || sd.healPct > 0.0 || sd.guardRounds > 0 || sd.guardMeRounds > 0)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isDeterministicAction(ArenaEngine engine, Action act) {
@@ -1209,8 +1336,10 @@ public class CircusSearchBot extends AbstractBot {
                         EffectiveStats tstats = engine.computeEffectiveStats(t, null, "", scratchB);
                         double pHit = ArenaEngine.computeHitChance(sdef.acc + astats.values[StatKey.ACC], tstats.values[StatKey.DODGE]) / 100.0;
 
-                        // 2a. Death's Door execution (ply <= 5, quiescence, or multi-sample): exact pKill * V(kill) + (1 - pKill) * V(survive)
-                        if (t.atDeathsDoor && t.hp <= 0 && (ply <= 5 || depth <= 0 || samples > 1)) {
+                        // 2a. Death's Door execution (ply <= 5, or ply <= 6 in DD-focused mode, quiescence, or multi-sample):
+                        // exact pKill * V(kill) + (1 - pKill) * V(survive)
+                        int ddExactPlyLimit = deathsDoorFocused ? 6 : 5;
+                        if (t.atDeathsDoor && t.hp <= 0 && (ply <= ddExactPlyLimit || depth <= 0 || samples > 1)) {
                             double dbBonus = sdef.deathblowBonus + astats.values[StatKey.DEATHBLOW_CHANCE];
                             if (t.markedRounds > 0 && ("aimed_shot".equals(sdef.id) || "sniper_shot".equals(sdef.id))) dbBonus += 30.0;
                             if (t.isAfflicted && "bloodlet".equals(sdef.id)) dbBonus += 40.0;
@@ -1232,9 +1361,9 @@ public class CircusSearchBot extends AbstractBot {
                             return pKill * vKill + invP * vSurv;
                         }
 
-                        // 2b. Normal single-target attack (root shallow depths OR low-HP DD-setup at root):
+                        // 2b. Normal single-target attack (root shallow depths OR low-HP DD-setup at root/DD-focused):
                         // exact pHit * V(expHit) + (1-pHit) * V(miss) with exact Star1 alpha-beta bounds!
-                        if (samples > 1 || (ply == 1 && t.hp <= 15)) {
+                        if (samples > 1 || (ply == 1 && t.hp <= 15) || (deathsDoorFocused && ply <= 3 && t.hp <= 14)) {
                             double vHit = evalSingleOutcome(engine, act, depth, ply, -1e12, 1e12, myTeam, baseSeed, 4);
                             if (checkDeadline() || pHit >= 0.999) return vHit;
                             double invP = 1.0 - pHit;
@@ -1271,14 +1400,18 @@ public class CircusSearchBot extends AbstractBot {
             if (u.atDeathsDoor && u.hp <= 0) return true;
             if (!u.actedThisRound && !u.stunned) oppUnacted = true;
         }
-        if (oppUnacted) {
-            ArrayList<UnitState> myList = engine.state.teams[active];
-            for (int i = 0, n = myList.size(); i < n; i++) {
-                UnitState u = myList.get(i);
-                if (u.alive && !u.isCorpse && u.atDeathsDoor && u.hp <= 0) return true;
-            }
+        // Check active team: always extend when opp has unacted heroes, OR when we are at the
+        // end of a round (<= 1 unacted hero left on active team) so cross-round finishes are caught!
+        int myUnacted = 0;
+        boolean myHasDd = false;
+        ArrayList<UnitState> myList = engine.state.teams[active];
+        for (int i = 0, n = myList.size(); i < n; i++) {
+            UnitState u = myList.get(i);
+            if (!u.alive || u.isCorpse) continue;
+            if (u.atDeathsDoor && u.hp <= 0) myHasDd = true;
+            if (!u.actedThisRound && !u.stunned) myUnacted++;
         }
-        return false;
+        return myHasDd && (oppUnacted || myUnacted <= 1);
     }
 
     private double alphabeta(ArenaEngine engine, int depth, int ply, double alpha, double beta, int myTeam) {
@@ -1334,9 +1467,10 @@ public class CircusSearchBot extends AbstractBot {
                     val = simulateExpectedValue(engine, act, depth, ply, alpha, beta, myTeam, 1);
                 } else {
                     // Principal Variation Search (PVS) + Late Move Reduction (LMR) for late-ordered moves
-                    // Disable LMR inside wide full-coverage front plies so no tactical reply is reduced!
+                    // Disable LMR inside wide full-coverage front plies or on decisive DD moves!
                     boolean lmr = ply > wideFullCoveragePlies && depth >= 3
                             && (i >= 2 || (taperedDeepPruning && ply >= 5 && i >= 1))
+                            && (!deathsDoorFocused || deathsDoorDecisiveBonus(engine, curTeam, act) <= 0.0)
                             && (ttHint == null || !ttHint.equals(act));
                     int lmrRed = (taperedDeepPruning && ply >= 5 && depth >= 4) ? 2 : 1;
                     int searchDepth = lmr ? Math.max(1, depth - lmrRed) : depth;
@@ -1368,6 +1502,7 @@ public class CircusSearchBot extends AbstractBot {
                 } else {
                     boolean lmr = ply > wideFullCoveragePlies && depth >= 3
                             && (i >= 2 || (taperedDeepPruning && ply >= 5 && i >= 1))
+                            && (!deathsDoorFocused || deathsDoorDecisiveBonus(engine, curTeam, act) <= 0.0)
                             && (ttHint == null || !ttHint.equals(act));
                     int lmrRed = (taperedDeepPruning && ply >= 5 && depth >= 4) ? 2 : 1;
                     int searchDepth = lmr ? Math.max(1, depth - lmrRed) : depth;
@@ -1431,6 +1566,12 @@ public class CircusSearchBot extends AbstractBot {
             // Ply 3 wide near-complete coverage (skips only obvious PASS/bottom blunders)
             return Math.max(14, branchWidth * 2);
         }
+        if (deathsDoorFocused) {
+            // Compact tactical beam focused on decisive DD plays (heal, execute, guard, stun)
+            if (ply <= 2) return 4;
+            if (ply <= 4) return 3;
+            return 2;
+        }
         if (taperedDeepPruning) {
             // Aggressive tapered pruning for long-horizon planning (Ply 4..16+) without
             // affecting short-term Phase-1 3-ply precision!
@@ -1453,6 +1594,9 @@ public class CircusSearchBot extends AbstractBot {
     protected long searchStateHash(ArenaEngine engine) {
         GameState s = engine.state;
         long h = 0x9E3779B97F4A7C15L;
+        if (deathsDoorFocused) {
+            h = mixHash(h, 0xDD11223344556677L);
+        }
         h = mixHash(h, ((long) s.activeTeam << 16) | (s.finished ? 1L : 0L)
                 | (s.lockedActorUid != null ? ((long) s.lockedActorUid.hashCode() << 20) : 0L));
 
@@ -1711,6 +1855,21 @@ public class CircusSearchBot extends AbstractBot {
             int wideFrontPlies,
             boolean taperedDeep
     ) {
+        return probeAtDepth(engine, myTeam, depth, alpha, beta, deadlineNs, maxTotalNodes, wideFrontPlies, taperedDeep, false);
+    }
+
+    public double probeAtDepth(
+            ArenaEngine engine,
+            int myTeam,
+            int depth,
+            double alpha,
+            double beta,
+            long deadlineNs,
+            int maxTotalNodes,
+            int wideFrontPlies,
+            boolean taperedDeep,
+            boolean ddFocused
+    ) {
         if (engine.state.finished || depth <= 0) {
             return evaluateState(engine, myTeam);
         }
@@ -1718,9 +1877,11 @@ public class CircusSearchBot extends AbstractBot {
         int prevBudget = this.nodeBudget;
         int prevWide = this.wideFullCoveragePlies;
         boolean prevTapered = this.taperedDeepPruning;
+        boolean prevDdFocused = this.deathsDoorFocused;
         this.nodeBudget = maxTotalNodes;
         this.wideFullCoveragePlies = Math.max(0, wideFrontPlies);
         this.taperedDeepPruning = taperedDeep;
+        this.deathsDoorFocused = ddFocused;
         this.deadlineNs = deadlineNs;
         this.timeUp = false;
         try {
@@ -1730,6 +1891,7 @@ public class CircusSearchBot extends AbstractBot {
             this.nodeBudget = prevBudget;
             this.wideFullCoveragePlies = prevWide;
             this.taperedDeepPruning = prevTapered;
+            this.deathsDoorFocused = prevDdFocused;
             this.lastNodesVisited = this.nodesVisited;
             this.lastTtHits = this.ttHits;
         }

@@ -185,32 +185,42 @@ class SpineBatch {
           vec3 rgb;
           if (useFilter > 0.5 || bloodAmount > 0.01 || deathsDoorPulse > 0.01 || rimStrength > 0.01) {
             rgb = (pixel.rgb / pixel.a) * tint.rgb;
-            if (bloodAmount > 0.01 && pixel.a > 0.65) {
-              // Larger, cohesive painterly bloodstain noise in ATLAS UV PIXEL SPACE (atlasPx)
-              float alphaGate = smoothstep(0.65, 0.88, pixel.a);
-              vec2 sp = atlasPx * 0.0085 + vec2(bloodSeed * 17.3, bloodSeed * 9.7);
-              float nLarge = bNoise(sp) * 0.70 + bNoise(sp * 2.1 + 4.1) * 0.30;
-              vec2 dp = atlasPx * vec2(0.020, 0.006) + vec2(bloodSeed * 31.1, 2.7);
-              float nDrip = bNoise(dp);
-              float nFine = bNoise(atlasPx * 0.032 + bloodSeed * 5.3);
-              float field = nLarge * 0.68 + nDrip * 0.20 + nFine * 0.12;
+            if (bloodAmount > 0.01 && pixel.a > 0.25) {
+              // Continuous character-space (localPos) spray-painted bloodstain — flows seamlessly across
+              // torso, arms, head & cloak with ZERO atlas-UV rectangle truncation seams!
+              float alphaGate = smoothstep(0.25, 0.85, pixel.a);
+              vec2 bp = localPos;
+              vec2 sp = bp * 0.011 + vec2(bloodSeed * 17.3, bloodSeed * 9.7);
+              float nLarge = bNoise(sp) * 0.68 + bNoise(sp * 2.15 + 4.1) * 0.32;
+              float nCluster = bNoise(bp * 0.052 + vec2(bloodSeed * 11.3, 3.7));
+              float nFine = bNoise(bp * 0.11 + bloodSeed * 5.3);
+
+              // Multi-scale chunky spray-paint grain in continuous character space
+              float grainFine = bNoise(bp * 0.19 + vec2(bloodSeed * 43.1, bloodSeed * 19.7));
+              float grainMed  = bHash(floor(bp * 0.16) + vec2(bloodSeed * 13.7, bloodSeed * 29.3));
+              float sprayDither = (grainFine - 0.5) * 0.26 + (grainMed - 0.5) * 0.16;
+
+              float macroField = nLarge * 0.68 + nCluster * 0.22 + nFine * 0.10;
               float amt = clamp(bloodAmount, 0.0, 1.5);
               float amt01 = clamp(amt, 0.0, 1.0);
 
-              // Layer 1: Light translucent blood stain (0% -> ~45% body coverage at amt = 1.0)
-              float lightThresh = mix(0.76, 0.505, amt01) - max(0.0, amt - 1.0) * 0.18;
-              float lightMask = smoothstep(lightThresh, lightThresh + 0.09, field) * alphaGate;
-              if (lightMask > 0.005) {
-                vec3 lightBlood = rgb * vec3(0.62, 0.18, 0.20) + vec3(0.15, 0.010, 0.014);
-                rgb = mix(rgb, lightBlood, lightMask * (0.46 + 0.22 * amt01));
+              // Layer 1: Soft airbrush overspray mist + bold spray-paint spatter halo
+              float mistThresh = mix(0.73, 0.47, amt01) - max(0.0, amt - 1.0) * 0.16;
+              float softMist = smoothstep(mistThresh - 0.06, mistThresh + 0.16, macroField) * 0.46;
+              float stippleDots = smoothstep(mistThresh - 0.02, mistThresh + 0.07, macroField + sprayDither);
+              float sprayMask = clamp(softMist + stippleDots * 0.88, 0.0, 1.0) * alphaGate;
+              if (sprayMask > 0.005) {
+                vec3 sprayBlood = rgb * vec3(0.56, 0.16, 0.18) + vec3(0.18, 0.012, 0.016);
+                rgb = mix(rgb, sprayBlood, sprayMask * (0.50 + 0.26 * amt01));
               }
 
-              // Layer 2: Heavy dark high-opacity coagulated blood (0% -> ~14% coverage, bold & cohesive!)
-              float darkField = nLarge * 0.62 + nFine * 0.20 + nDrip * 0.18;
-              float darkThresh = mix(0.80, 0.605, amt01) - max(0.0, amt - 1.0) * 0.14;
-              float darkMask = smoothstep(darkThresh, darkThresh + 0.05, darkField) * alphaGate;
+              // Layer 2: Dense coagulated spray core + bolder aerosol spatter beads
+              float darkThresh = mix(0.78, 0.57, amt01) - max(0.0, amt - 1.0) * 0.14;
+              float coreMask = smoothstep(darkThresh, darkThresh + 0.055, macroField + (grainFine - 0.5) * 0.20);
+              float beadMask = step(0.76, grainMed) * smoothstep(mistThresh - 0.07, mistThresh + 0.07, macroField);
+              float darkMask = clamp(coreMask + beadMask * 0.78, 0.0, 1.0) * alphaGate;
               if (darkMask > 0.005) {
-                vec3 darkBlood = mix(vec3(0.16, 0.006, 0.010), vec3(0.32, 0.016, 0.022), nFine);
+                vec3 darkBlood = mix(vec3(0.15, 0.006, 0.010), vec3(0.34, 0.018, 0.024), grainFine * 0.65 + nFine * 0.35);
                 rgb = mix(rgb, darkBlood, darkMask * (0.88 + 0.10 * amt01));
               }
             }

@@ -1495,7 +1495,7 @@ select, input[type="text"], input[type="number"] {
 .log-heal { color: #61eb87; }
 .log-stress { color: #d0b8ff; }
 
-/* Results Modal styled with real raid_results.arena_victory/defeat_background.png */
+/* Full-Bleed Theatrical Match Results Poster (no popup box — frames the live B&W Deathblow tableau) */
 .modal {
   position: absolute;
   inset: 0;
@@ -1505,30 +1505,297 @@ select, input[type="text"], input[type="number"] {
   justify-content: center;
   z-index: 50;
 }
-.results-card {
-  width: 620px;
-  min-height: 460px;
+.results-poster-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  pointer-events: auto;
   background:
-    linear-gradient(180deg, rgba(18, 9, 9, 0.72), rgba(10, 5, 5, 0.90)),
-    url("/api/game_asset/raid_results/raid_results.arena_victory_background.png") center/cover no-repeat;
-  border: 3px solid var(--border-gold);
-  padding: 46px 40px 32px;
-  text-align: center;
-  box-shadow: 0 22px 60px #000;
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 240, 210, 0.018) 0px,
+      rgba(255, 240, 210, 0.018) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    linear-gradient(
+      180deg,
+      rgba(6, 3, 4, 0.90) 0%,
+      rgba(6, 3, 4, 0.54) 20%,
+      rgba(6, 3, 4, 0.05) 42%,
+      rgba(6, 3, 4, 0.12) 58%,
+      rgba(6, 3, 4, 0.78) 76%,
+      rgba(5, 2, 3, 0.96) 100%
+    );
+  animation: posterFadeIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.results-poster-overlay::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.16;
+  background-image:
+    radial-gradient(rgba(12, 6, 6, 0.75) 0.75px, transparent 0.75px),
+    radial-gradient(rgba(235, 215, 180, 0.22) 0.6px, transparent 0.6px);
+  background-size: 6px 6px, 11px 11px;
+  background-position: 0 0, 3px 3px;
+}
+@keyframes posterFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes posterMastheadIn {
+  from { opacity: 0; transform: translateY(-18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes posterFooterIn {
+  from { opacity: 0; transform: translateY(22px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.results-poster {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 26px 44px 24px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  box-sizing: border-box;
+  overflow: hidden;
 }
-.results-card.defeat {
+.poster-frame {
+  position: absolute;
+  inset: 14px;
+  border: 1px solid rgba(212, 174, 102, 0.42);
+  box-shadow: inset 0 0 0 4px rgba(6, 3, 4, 0.55), inset 0 0 0 5px rgba(212, 174, 102, 0.16);
+  pointer-events: none;
+}
+.results-poster.defeat .poster-frame {
+  border-color: rgba(196, 48, 48, 0.52);
+  box-shadow: inset 0 0 0 4px rgba(6, 3, 4, 0.55), inset 0 0 0 5px rgba(196, 48, 48, 0.18);
+}
+.poster-masthead {
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  padding-top: 4px;
+  animation: posterMastheadIn 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+.poster-eyebrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 3.4px;
+  text-transform: uppercase;
+  color: rgba(228, 200, 146, 0.84);
+  margin-bottom: 6px;
+}
+.results-poster.defeat .poster-eyebrow {
+  color: rgba(226, 128, 124, 0.86);
+}
+.poster-rule {
+  width: 84px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(218, 180, 108, 0.65), transparent);
+}
+.results-poster.defeat .poster-rule {
+  background: linear-gradient(90deg, transparent, rgba(214, 62, 62, 0.72), transparent);
+}
+.results-poster h1 {
+  margin: 0;
+  font-family: "Cinzel", "Georgia", "Times New Roman", serif;
+  font-size: clamp(36px, 4.6vw, 60px);
+  font-weight: 900;
+  letter-spacing: 6px;
+  line-height: 1.06;
+  text-transform: uppercase;
+  text-shadow: 0 6px 26px rgba(0, 0, 0, 0.96), 0 2px 4px #000;
+}
+.results-poster h1.win {
+  color: #f3d284;
   background:
-    linear-gradient(180deg, rgba(18, 9, 9, 0.72), rgba(10, 5, 5, 0.90)),
-    url("/api/game_asset/raid_results/raid_results.arena_defeat_background.png") center/cover no-repeat;
+    repeating-linear-gradient(-45deg, rgba(10, 4, 4, 0.22) 0px, rgba(10, 4, 4, 0.22) 1px, transparent 1px, transparent 4px),
+    linear-gradient(180deg, #fff5d6 0%, #e4b85e 55%, #966b22 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(3px 5px 0 rgba(8, 3, 3, 0.95)) drop-shadow(0 8px 18px rgba(0, 0, 0, 0.85));
 }
-.results-card h1 { margin: 0; font-size: 46px; letter-spacing: 3px; text-shadow: 0 4px 12px #000; }
-.results-card h1.win { color: var(--gold); }
-.results-card h1.lose { color: var(--crimson-bright); }
-.results-stats { font-size: 16px; color: #ece0c8; line-height: 1.9; text-shadow: 0 2px 6px #000; }
+.results-poster h1.lose {
+  color: #e03c38;
+  background:
+    repeating-linear-gradient(-45deg, rgba(10, 4, 4, 0.24) 0px, rgba(10, 4, 4, 0.24) 1px, transparent 1px, transparent 4px),
+    linear-gradient(180deg, #ffd8d4 0%, #d8352e 48%, #730d11 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(3px 5px 0 rgba(8, 3, 3, 0.95)) drop-shadow(0 8px 18px rgba(0, 0, 0, 0.85));
+}
+.poster-subtitle {
+  margin: 6px 0 0;
+  font-size: 13px;
+  letter-spacing: 2px;
+  color: rgba(235, 224, 206, 0.82);
+  text-shadow: 0 2px 10px #000;
+}
+.poster-center-window {
+  flex: 1 1 auto;
+  min-height: 110px;
+  pointer-events: none;
+}
+.poster-footer {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 4px;
+  animation: posterFooterIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+.poster-stats-band {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(240px, 0.9fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: 20px;
+  padding: 14px 20px;
+  border-top: 1px solid rgba(212, 174, 102, 0.34);
+  border-bottom: 1px solid rgba(212, 174, 102, 0.24);
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 240, 210, 0.022) 0px, rgba(255, 240, 210, 0.022) 1px, transparent 1px, transparent 5px),
+    linear-gradient(90deg, rgba(12, 7, 8, 0.72), rgba(18, 10, 11, 0.86), rgba(12, 7, 8, 0.72));
+  backdrop-filter: blur(4px);
+}
+.results-poster.defeat .poster-stats-band {
+  border-top-color: rgba(196, 48, 48, 0.42);
+  border-bottom-color: rgba(196, 48, 48, 0.28);
+}
+.poster-team-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.poster-team-col.enemy {
+  align-items: flex-end;
+}
+.poster-team-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: rgba(216, 194, 152, 0.86);
+}
+.poster-team-head strong {
+  font-size: 13px;
+  color: #f4dca2;
+  letter-spacing: 0.5px;
+}
+.poster-team-col.enemy .poster-team-head strong {
+  color: #f08a84;
+}
+.poster-roster {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.poster-team-col.enemy .poster-roster {
+  justify-content: flex-end;
+}
+.poster-hero-chip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px 4px 4px;
+  background: rgba(16, 11, 12, 0.82);
+  border: 1px solid rgba(196, 162, 102, 0.36);
+  min-width: 108px;
+}
+.poster-hero-chip.fallen {
+  opacity: 0.52;
+  border-color: rgba(150, 44, 44, 0.42);
+  filter: grayscale(0.85);
+}
+.poster-hero-chip img {
+  width: 34px;
+  height: 34px;
+  object-fit: cover;
+  border: 1px solid rgba(220, 186, 120, 0.45);
+  background: #0d0808;
+}
+.poster-hero-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  line-height: 1.15;
+}
+.poster-hero-name {
+  font-size: 11px;
+  font-weight: 700;
+  color: #efe2c8;
+  white-space: nowrap;
+}
+.poster-hero-status {
+  font-size: 10px;
+  color: #a99b84;
+  white-space: nowrap;
+}
+.poster-hero-chip.fallen .poster-hero-status {
+  color: #df5450;
+  font-weight: 700;
+}
+.poster-kpi-col {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 22px;
+  padding: 0 12px;
+  border-left: 1px solid rgba(212, 174, 102, 0.22);
+  border-right: 1px solid rgba(212, 174, 102, 0.22);
+}
+.poster-kpi {
+  text-align: center;
+}
+.poster-kpi-val {
+  font-family: "Cinzel", "Georgia", serif;
+  font-size: 26px;
+  font-weight: 900;
+  color: #f6dfaa;
+  line-height: 1.05;
+  text-shadow: 0 2px 10px #000;
+}
+.results-poster.defeat .poster-kpi-val {
+  color: #f2b4ae;
+}
+.poster-kpi-lbl {
+  margin-top: 3px;
+  font-size: 10px;
+  letter-spacing: 1.8px;
+  text-transform: uppercase;
+  color: rgba(210, 196, 172, 0.72);
+}
 .modal-actions { display: flex; justify-content: center; gap: 16px; }
+.poster-actions {
+  gap: 18px;
+}
+.poster-actions button {
+  min-width: 190px;
+  letter-spacing: 1.2px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.72);
+}
+.poster-stats-band > .champ-res-box {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(212, 174, 102, 0.22);
+  text-align: center;
+}
 
 /* Floating Stage Buff / Debuff / Status Icon Tooltip */
 .stage-buff-tooltip {

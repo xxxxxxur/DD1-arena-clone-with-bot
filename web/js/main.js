@@ -4,7 +4,7 @@
  * calculations execute authoritatively in the pure Java 26 backend engine.
  */
 import { CircusAudio } from "./audio.js?v=5";
-import { ArenaRenderer } from "./renderer.js?v=34";
+import { ArenaRenderer } from "./renderer.js?v=52";
 import { CircusTownScene } from "./town_scene.js?v=19";
 import { createChampionshipController } from "./championship.js?v=3";
 import { DraftStageRenderer, PartyBenchRenderer } from "./stage_renderer.js?v=4";
@@ -2119,28 +2119,94 @@ function appendEventsToLog(events, obs) {
 }
 
 function showResultsModal(obs) {
+  const isZh = appState.lang === "zh";
   const iWon = obs.winner === obs.viewer_team;
   const titleEl = $("results-title");
   const card = $("results-card");
+  const eyebrowEl = $("results-eyebrow-text");
+
   if (appState.seat < 0 || appState.isReplay) {
-    titleEl.textContent = `TEAM ${obs.winner + 1} VICTORY!`;
+    titleEl.textContent = isZh ? `队伍 ${obs.winner + 1} 获胜` : `TEAM ${obs.winner + 1} VICTORY`;
     titleEl.className = "win";
     card.classList.remove("defeat");
+    if (eyebrowEl) eyebrowEl.textContent = isZh ? "THE BUTCHER'S CIRCUS · 观战终局战报" : "THE BUTCHER'S CIRCUS · FINAL VERDICT";
   } else {
     titleEl.textContent = iWon
-      ? (appState.lang === "zh" ? "🏆 竞技场胜利！" : "🏆 VICTORY!")
-      : (appState.lang === "zh" ? "☠ 败北 — 血洒擂台" : "☠ DEFEAT");
+      ? (isZh ? "竞技场胜利" : "VICTORY")
+      : (isZh ? "败北 · 血洒擂台" : "DEFEAT");
     titleEl.className = iWon ? "win" : "lose";
     card.classList.toggle("defeat", !iWon);
+    if (eyebrowEl) {
+      eyebrowEl.textContent = iWon
+        ? (isZh ? "THE BUTCHER'S CIRCUS · 胜负已分 · 荣耀凯旋" : "THE BUTCHER'S CIRCUS · GLORIOUS VICTORY")
+        : (isZh ? "THE BUTCHER'S CIRCUS · 胜负已分 · 尘归于土" : "THE BUTCHER'S CIRCUS · FALLEN IN THE RING");
+    }
   }
-  $("results-subtitle").textContent = `${appState.lang === "zh" ? "终结方式" : "Result"}: ${obs.win_reason} · ${
-    appState.lang === "zh" ? `共 ${obs.round_num} 回合` : `${obs.round_num} Rounds`
-  }`;
-  const myAlive = obs.my_units.filter((u) => u.alive && !u.is_corpse).length;
-  const enAlive = obs.enemy_units.filter((u) => u.alive && !u.is_corpse).length;
+
+  const reasonMap = {
+    elimination: isZh ? "全员歼灭 / 致命终结" : "ELIMINATION",
+    surrender: isZh ? "对手投降" : "SURRENDER",
+    stalemate_decision: isZh ? "回合上限裁定" : "DECISION",
+    heart_attack: isZh ? "心脏骤停终结" : "HEART ATTACK",
+  };
+  const reasonLabel = reasonMap[obs.win_reason] || String(obs.win_reason || "").toUpperCase();
+  $("results-subtitle").textContent = isZh
+    ? `${reasonLabel}  ·  历时 ${obs.round_num} 回合`
+    : `${reasonLabel}  ·  ${obs.round_num} ROUNDS`;
+
+  const myUnits = obs.my_units || [];
+  const enUnits = obs.enemy_units || [];
+  const myAlive = myUnits.filter((u) => u.alive && !u.is_corpse).length;
+  const enAlive = enUnits.filter((u) => u.alive && !u.is_corpse).length;
+  const myKills = Math.max(0, enUnits.length - enAlive);
+
+  const renderRosterChip = (u) => {
+    const alive = u.alive && !u.is_corpse;
+    const hDef = appState.bootstrap?.heroes?.[u.hero_id];
+    const name = hDef ? (isZh ? hDef.name_zh : hDef.name_en) : (u.name || u.hero_id);
+    const statusText = alive
+      ? `HP ${u.hp}/${u.max_hp} · ${isZh ? "压" : "ST"} ${u.stress}`
+      : (isZh ? "☠ 阵亡" : "☠ FALLEN");
+    return `
+      <div class="poster-hero-chip ${alive ? "" : "fallen"}">
+        <img src="/api/portrait/${u.hero_id}/${u.variant || "A"}" alt="" />
+        <div class="poster-hero-meta">
+          <div class="poster-hero-name">${name}</div>
+          <div class="poster-hero-status">${statusText}</div>
+        </div>
+      </div>
+    `;
+  };
+
   $("results-stats").innerHTML = `
-    <div>${appState.lang === "zh" ? "我方存活英雄" : "Your Survivors"}: <strong>${myAlive} / 4</strong></div>
-    <div>${appState.lang === "zh" ? "敌方存活英雄" : "Enemy Survivors"}: <strong>${enAlive} / 4</strong></div>
+    <div class="poster-team-col mine">
+      <div class="poster-team-head">
+        <span>${isZh ? "我方阵容" : "YOUR COMPANY"}</span>
+        <strong>${myAlive} / ${myUnits.length || 4} ${isZh ? "存活" : "ALIVE"}</strong>
+      </div>
+      <div class="poster-roster">${myUnits.map(renderRosterChip).join("")}</div>
+    </div>
+    <div class="poster-kpi-col">
+      <div class="poster-kpi">
+        <div class="poster-kpi-val">${myAlive} : ${enAlive}</div>
+        <div class="poster-kpi-lbl">${isZh ? "存活比" : "SURVIVORS"}</div>
+      </div>
+      <div class="poster-kpi">
+        <div class="poster-kpi-val">${obs.round_num}</div>
+        <div class="poster-kpi-lbl">${isZh ? "总回合" : "ROUNDS"}</div>
+      </div>
+      <div class="poster-kpi">
+        <div class="poster-kpi-val">${myKills}</div>
+        <div class="poster-kpi-lbl">${isZh ? "击杀数" : "KILLS"}</div>
+      </div>
+    </div>
+    <div class="poster-team-col enemy">
+      <div class="poster-team-head">
+        <strong>${enAlive} / ${enUnits.length || 4} ${isZh ? "存活" : "ALIVE"}</strong>
+        <span>${isZh ? "敌方阵容" : "OPPONENT"}</span>
+      </div>
+      <div class="poster-roster">${enUnits.map(renderRosterChip).join("")}</div>
+    </div>
   `;
   champCtrl?.enhanceResultsModal(obs);
   champCtrl?.updateSeriesBar();

@@ -8,9 +8,9 @@
  *  - Real persistent Spine fx/halo overhead loops (stun_loop, daze_loop, deaths_door, afflicted, heroic)
  *  - Toggleable Darkest Dungeon Combat Close-Up Spotlight Camera ("技能特写镜头")
  */
-import { SpineAssetCache } from "./spine21.js?v=14";
-import { createColorFilter } from "./spine_batch.js?v=14";
-import { createPostProcessor } from "./postprocess.js?v=7";
+import { SpineAssetCache } from "./spine21.js?v=19";
+import { createColorFilter } from "./spine_batch.js?v=19";
+import { createPostProcessor } from "./postprocess.js?v=10";
 import { createArena3DBackground } from "./arena_3d.js?v=3";
 
 const DEFAULT_VFX = {
@@ -152,6 +152,21 @@ export class ArenaRenderer {
     this.caSpikeTimer = 0;
     this.caSpikeDuration = 0;
     this.caSpikeStrength = 0;
+    this._pendingTransformBurst = null;
+    this._transformStartMs = 0;
+    this.skillOutroFx = [];
+    this.behindCallouts = [];
+    this._armedParticleTimer = 0;
+    this._lastSkillDef = null;
+    this.finisherBanner = null;
+    this.finisherTableauFrozen = false;
+    this._finisherVictimUid = null;
+    this.heavyCritImpactTimer = 0;
+    this.stressBwMix = 0;
+    this.stressBwHolding = false;
+    this.bwFadeMix = 0;
+    this.bwFadeTarget = 0;
+    this._printGrainPattern = this._buildPrintGrainPattern();
     this.screenBloodWipe = null; // Full-screen crimson blood splatter hiding hero -> corpse swap
     this.corpseSwapSplats = [];  // Localized expanding blood-splatter bursts directly over unit on corpse swap
     this.blockShieldFx = [];     // Reptilian scale-shield shimmer on BLOCKED hits
@@ -366,7 +381,59 @@ export class ArenaRenderer {
     cctx.restore();
     this._contactShadowCanvas = contactCanvas;
 
-    // Pre-bake organic blood & blight splatter stamp canvases (zero per-frame path tessellation)
+    // Pre-bake spray-painted ground blood stamps (while screen wipe keeps original makeSplatStamp!)
+    const makeSprayBloodStamp = (baseRgb, darkRgb, seed) => {
+      const c = document.createElement("canvas");
+      c.width = 96;
+      c.height = 96;
+      const g = c.getContext("2d");
+      let s = seed;
+      const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+      const gauss = () => (rnd() + rnd() + rnd() - 1.5) / 1.5;
+      const cx = 48;
+      const cy = 48;
+      for (let i = 0; i < 4; i++) {
+        const bx = cx + gauss() * 11;
+        const by = cy + gauss() * 11;
+        const rad = 22 + rnd() * 18;
+        const grad = g.createRadialGradient(bx, by, 1, bx, by, rad);
+        grad.addColorStop(0, `rgba(${darkRgb}, 0.42)`);
+        grad.addColorStop(0.5, `rgba(${baseRgb}, 0.24)`);
+        grad.addColorStop(1, `rgba(${baseRgb}, 0)`);
+        g.fillStyle = grad;
+        g.beginPath();
+        g.arc(bx, by, rad, 0, Math.PI * 2);
+        g.fill();
+      }
+      for (let i = 0; i < 165; i++) {
+        const ang = rnd() * Math.PI * 2;
+        const radial = Math.pow(rnd(), 0.72) * 42;
+        const px = cx + Math.cos(ang) * radial + gauss() * 3.5;
+        const py = cy + Math.sin(ang) * radial + gauss() * 3.5;
+        const distNorm = Math.min(1, Math.hypot(px - cx, py - cy) / 44);
+        const r = (1.35 + rnd() * 2.75) * (1.18 - distNorm * 0.48);
+        const a = (0.36 + rnd() * 0.58) * (1.0 - distNorm * 0.48);
+        g.fillStyle = `rgba(${rnd() < 0.38 ? darkRgb : baseRgb}, ${a.toFixed(2)})`;
+        g.beginPath();
+        g.arc(px, py, r, 0, Math.PI * 2);
+        g.fill();
+      }
+      for (let i = 0; i < 26; i++) {
+        const ang = rnd() * Math.PI * 2;
+        const dist = Math.pow(rnd(), 1.05) * 29;
+        const bx = cx + Math.cos(ang) * dist;
+        const by = cy + Math.sin(ang) * dist;
+        const rx = 2.8 + rnd() * 5.2;
+        const ry = 2.2 + rnd() * 3.8;
+        g.fillStyle = `rgba(${rnd() < 0.52 ? darkRgb : baseRgb}, ${(0.62 + rnd() * 0.34).toFixed(2)})`;
+        g.beginPath();
+        g.ellipse(bx, by, rx, ry, ang, 0, Math.PI * 2);
+        g.fill();
+      }
+      return c;
+    };
+
+    // Original splatter stamp canvases (preserved for screen blood wipe & blight!)
     const makeSplatStamp = (baseRgb, darkRgb, seed) => {
       const c = document.createElement("canvas");
       c.width = 64;
@@ -377,7 +444,6 @@ export class ArenaRenderer {
         s = (s * 16807) % 2147483647;
         return (s - 1) / 2147483646;
       };
-      // Central irregular blotch
       const blobs = 5 + Math.floor(rnd() * 4);
       for (let i = 0; i < blobs; i++) {
         const ang = (i / blobs) * Math.PI * 2 + rnd() * 0.7;
@@ -395,7 +461,6 @@ export class ArenaRenderer {
         g.ellipse(bx, by, rx, ry, rnd() * Math.PI, 0, Math.PI * 2);
         g.fill();
       }
-      // Fine satellite droplets
       for (let i = 0; i < 8; i++) {
         const ang = rnd() * Math.PI * 2;
         const dist = 12 + rnd() * 16;
@@ -408,6 +473,12 @@ export class ArenaRenderer {
       return c;
     };
     this._bloodStamps = [
+      makeSprayBloodStamp("108, 10, 14", "42, 3, 6", 1337),
+      makeSprayBloodStamp("132, 14, 18", "56, 4, 7", 4219),
+      makeSprayBloodStamp("86, 7, 11", "32, 2, 5", 7919),
+      makeSprayBloodStamp("148, 18, 22", "64, 6, 9", 9973),
+    ];
+    this._screenBloodStamps = [
       makeSplatStamp("86, 8, 12", "36, 3, 5", 1337),
       makeSplatStamp("104, 11, 15", "46, 4, 6", 4219),
       makeSplatStamp("68, 6, 9", "28, 2, 4", 7919),
@@ -418,107 +489,55 @@ export class ArenaRenderer {
       makeSplatStamp("96, 174, 38", "40, 84, 16", 6151),
     ];
 
-    // Pre-bake 6 irregular organic hand-inked blood droplet / shard / whip sprites per tone
-    // (eliminates circular/oval look while rendering even faster than ctx.ellipse at 250% counts!)
+    // Pre-bake 6 directional spray-paint blood mist & stipple clusters per tone
     const makeBloodDropSet = (rgb, darkRgb, seedBase) => {
       const sprites = [];
       for (let v = 0; v < 6; v++) {
         const c = document.createElement("canvas");
-        c.width = 36;
-        c.height = 36;
+        c.width = 48;
+        c.height = 48;
         const g = c.getContext("2d");
         let s = seedBase + v * 1973;
-        const rnd = () => {
-          s = (s * 16807) % 2147483647;
-          return (s - 1) / 2147483646;
-        };
-        const cx = 18;
-        const cy = 18;
-        // Main jagged asymmetric silhouette (oriented along +X axis for velocity alignment)
-        g.fillStyle = `rgb(${rgb})`;
+        const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+        const gauss = () => (rnd() + rnd() + rnd() - 1.5) / 1.5;
+        const cx = 24;
+        const cy = 24;
+        g.save();
+        g.translate(cx + 2, cy);
+        g.scale(1.45, 0.72);
+        const mistGrad = g.createRadialGradient(0, 0, 1, 0, 0, 14);
+        mistGrad.addColorStop(0, `rgba(${darkRgb}, 0.42)`);
+        mistGrad.addColorStop(0.55, `rgba(${rgb}, 0.24)`);
+        mistGrad.addColorStop(1, `rgba(${rgb}, 0)`);
+        g.fillStyle = mistGrad;
         g.beginPath();
-        if (v === 0) {
-          // Tapered whip-teardrop with ragged tail
-          g.moveTo(31, 17);
-          g.quadraticCurveTo(25, 9, 14, 12);
-          g.lineTo(4, 16);
-          g.lineTo(9, 19);
-          g.lineTo(5, 22);
-          g.quadraticCurveTo(17, 25, 27, 22);
-          g.closePath();
-        } else if (v === 1) {
-          // Jagged angular ink-splatter shard
-          const pts = 9;
-          for (let i = 0; i < pts; i++) {
-            const a = (i / pts) * Math.PI * 2;
-            const rx = (i % 2 === 0 ? 13.5 : 6.2) * (0.78 + rnd() * 0.42);
-            const ry = (i % 2 === 0 ? 8.8 : 4.2) * (0.75 + rnd() * 0.45);
-            const px = cx + Math.cos(a) * rx;
-            const py = cy + Math.sin(a) * ry;
-            if (i === 0) g.moveTo(px, py);
-            else g.lineTo(px, py);
-          }
-          g.closePath();
-        } else if (v === 2) {
-          // Forked splatter ribbon with bulbous front
-          g.moveTo(32, 18);
-          g.lineTo(24, 11);
-          g.lineTo(15, 14);
-          g.lineTo(4, 10);
-          g.lineTo(11, 18);
-          g.lineTo(5, 25);
-          g.lineTo(18, 22);
-          g.lineTo(26, 24);
-          g.closePath();
-        } else if (v === 3) {
-          // Asymmetric chunky clot
-          g.moveTo(29, 15);
-          g.lineTo(23, 9);
-          g.lineTo(12, 10);
-          g.lineTo(7, 17);
-          g.lineTo(11, 25);
-          g.lineTo(21, 26);
-          g.lineTo(28, 21);
-          g.closePath();
-        } else if (v === 4) {
-          // Curved splash crescent / hook
-          g.moveTo(31, 14);
-          g.quadraticCurveTo(19, 7, 7, 15);
-          g.lineTo(12, 19);
-          g.quadraticCurveTo(20, 14, 26, 22);
-          g.lineTo(32, 19);
-          g.closePath();
-        } else {
-          // Ragged splinter fleck
-          g.moveTo(33, 18);
-          g.lineTo(20, 12);
-          g.lineTo(15, 15);
-          g.lineTo(4, 17);
-          g.lineTo(13, 21);
-          g.lineTo(21, 24);
-          g.closePath();
-        }
+        g.arc(0, 0, 14, 0, Math.PI * 2);
         g.fill();
-        // Darker coagulated core streak inside
-        g.fillStyle = `rgba(${darkRgb}, 0.58)`;
-        g.beginPath();
-        g.moveTo(cx + 6, cy - 2);
-        g.lineTo(cx - 4, cy - 3);
-        g.lineTo(cx - 7, cy + 2);
-        g.lineTo(cx + 3, cy + 3);
-        g.closePath();
-        g.fill();
-        // 1-2 tiny angular satellite micro-flecks
-        g.fillStyle = `rgba(${rgb}, 0.85)`;
-        for (let f = 0; f < 2; f++) {
-          const fx = 6 + rnd() * 22;
-          const fy = 6 + rnd() * 24;
-          const fr = 1.2 + rnd() * 1.9;
+        g.restore();
+
+        const dotCount = 34 + (v % 3) * 8;
+        for (let i = 0; i < dotCount; i++) {
+          const along = gauss() * 18;
+          const spreadScale = along > 0 ? 7.2 : 11.0;
+          const perp = gauss() * spreadScale;
+          const px = cx + 2 + along;
+          const py = cy + perp;
+          const distNorm = Math.min(1, Math.hypot(along / 19, perp / 12));
+          const r = (1.35 + rnd() * 2.35) * (1.12 - distNorm * 0.42);
+          const a = (0.42 + rnd() * 0.54) * (1.0 - distNorm * 0.45);
+          g.fillStyle = `rgba(${rnd() < 0.36 ? darkRgb : rgb}, ${a.toFixed(2)})`;
           g.beginPath();
-          g.moveTo(fx + fr * 1.5, fy);
-          g.lineTo(fx - fr, fy - fr * 0.8);
-          g.lineTo(fx - fr * 0.6, fy + fr * 0.9);
-          g.closePath();
+          g.arc(px, py, r, 0, Math.PI * 2);
+          g.fill();
+        }
+        for (let b = 0; b < 7; b++) {
+          const px = cx + 5 + gauss() * 7.5;
+          const py = cy + gauss() * 5.2;
+          const rx = 2.6 + rnd() * 3.4;
+          const ry = 1.8 + rnd() * 2.5;
+          g.fillStyle = `rgba(${b < 2 ? darkRgb : rgb}, ${(0.76 + rnd() * 0.22).toFixed(2)})`;
+          g.beginPath();
+          g.ellipse(px, py, rx, ry, (rnd() - 0.5) * 0.6, 0, Math.PI * 2);
           g.fill();
         }
         sprites.push(c);
@@ -531,6 +550,97 @@ export class ArenaRenderer {
       makeBloodDropSet("212, 20, 26", "124, 9, 13", 5417),
     ];
     this._bloodDropWhite = makeBloodDropSet("255, 255, 255", "225, 222, 235", 8123);
+
+    // Pre-bake large billowing aerosol blood-mist clouds ("大的血雾")
+    const makeBloodMistSet = (rgb, darkRgb, seedBase) => {
+      const out = [];
+      for (let v = 0; v < 3; v++) {
+        const c = document.createElement("canvas");
+        c.width = 72;
+        c.height = 72;
+        const g = c.getContext("2d");
+        let s = seedBase + v * 2503;
+        const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+        const gauss = () => (rnd() + rnd() + rnd() - 1.5) / 1.5;
+        for (let k = 0; k < 5; k++) {
+          const bx = 36 + gauss() * 11;
+          const by = 36 + gauss() * 11;
+          const rad = 18 + rnd() * 15;
+          const grad = g.createRadialGradient(bx, by, 1, bx, by, rad);
+          grad.addColorStop(0, `rgba(${darkRgb}, 0.34)`);
+          grad.addColorStop(0.55, `rgba(${rgb}, 0.20)`);
+          grad.addColorStop(1, `rgba(${rgb}, 0)`);
+          g.fillStyle = grad;
+          g.beginPath();
+          g.arc(bx, by, rad, 0, Math.PI * 2);
+          g.fill();
+        }
+        // Subtle spray-grain stipple inside the mist cloud
+        for (let d = 0; d < 65; d++) {
+          const px = 36 + gauss() * 24;
+          const py = 36 + gauss() * 24;
+          const dn = Math.min(1, Math.hypot(px - 36, py - 36) / 32);
+          g.fillStyle = `rgba(${d % 3 === 0 ? darkRgb : rgb}, ${((0.18 + rnd() * 0.28) * (1 - dn * 0.7)).toFixed(2)})`;
+          g.beginPath();
+          g.arc(px, py, 0.9 + rnd() * 2.1, 0, Math.PI * 2);
+          g.fill();
+        }
+        out.push(c);
+      }
+      return out;
+    };
+    this._bloodMistSprites = [
+      makeBloodMistSet("118, 12, 16", "52, 4, 7", 3109),
+      makeBloodMistSet("188, 18, 24", "96, 8, 12", 6301),
+    ];
+    this._bloodMistWhite = makeBloodMistSet("255, 255, 255", "225, 222, 235", 9103);
+
+    // Pre-bake cohesive heavy liquid blood teardrops ("血滴")
+    const makeLiquidDropSet = (rgb, darkRgb, highlightRgb) => {
+      const out = [];
+      for (let v = 0; v < 3; v++) {
+        const c = document.createElement("canvas");
+        c.width = 32;
+        c.height = 32;
+        const g = c.getContext("2d");
+        g.fillStyle = `rgb(${rgb})`;
+        g.beginPath();
+        if (v === 0) {
+          g.moveTo(29, 16);
+          g.bezierCurveTo(25, 8, 13, 10, 4, 16);
+          g.bezierCurveTo(13, 22, 25, 24, 29, 16);
+        } else if (v === 1) {
+          g.moveTo(28, 15);
+          g.bezierCurveTo(22, 7, 10, 12, 3, 17);
+          g.bezierCurveTo(11, 21, 23, 25, 28, 15);
+        } else {
+          g.moveTo(27, 16);
+          g.bezierCurveTo(23, 9, 14, 11, 6, 16);
+          g.bezierCurveTo(14, 21, 23, 23, 27, 16);
+        }
+        g.closePath();
+        g.fill();
+        // Dark coagulated rim along bottom edge
+        g.strokeStyle = `rgba(${darkRgb}, 0.72)`;
+        g.lineWidth = 1.6;
+        g.stroke();
+        // Wet specular glint near leading bulb
+        g.fillStyle = `rgba(${highlightRgb}, 0.42)`;
+        g.beginPath();
+        g.ellipse(22, 14, 3.2, 1.4, -0.25, 0, Math.PI * 2);
+        g.fill();
+        out.push(c);
+      }
+      return out;
+    };
+    this._bloodLiquidDrops = [
+      makeLiquidDropSet("98, 9, 13", "36, 2, 5", "210, 75, 78"),
+      makeLiquidDropSet("142, 14, 18", "56, 4, 7", "235, 95, 95"),
+      makeLiquidDropSet("215, 22, 28", "112, 8, 12", "255, 165, 165"),
+    ];
+    this._bloodLiquidWhite = makeLiquidDropSet("255, 255, 255", "220, 220, 230", "255, 255, 255");
+
+    this._corpseSprayStamps = this._screenBloodStamps;
 
     // Pre-bake soft irregular matte dust/ash flake sprites (looks like real gritty dust, NOT bright glowing dots!)
     const makeDustSprite = (rgb, seed) => {
@@ -870,6 +980,19 @@ export class ArenaRenderer {
   syncObservation(obs) {
     this.latestObs = obs;
     if (!obs) return;
+    // Keep the frozen winning-Deathblow diorama intact behind the Match Results Poster
+    // (do not delete/corpse-swap the killed victim or reset animations when obs.finished arrives!)
+    if (this.finisherTableauFrozen && obs.finished) {
+      return;
+    }
+    // If a new live match starts without an explicit reset(), ensure finisher freeze is cleared!
+    if (!obs.finished && this.finisherTableauFrozen) {
+      this.finisherTableauFrozen = false;
+      this.finisherBanner = null;
+      this._finisherVictimUid = null;
+      this.bwFadeMix = 0;
+      this.bwFadeTarget = 0;
+    }
     if (!this._introPlayedForMatch && !obs.finished) {
       this._startBattleIntro();
     }
@@ -1253,6 +1376,21 @@ export class ArenaRenderer {
     this.caSpikeTimer = 0;
     this.caSpikeDuration = 0;
     this.caSpikeStrength = 0;
+    this._pendingTransformBurst = null;
+    this._transformStartMs = 0;
+    this.skillOutroFx = [];
+    this.behindCallouts = [];
+    this._armedParticleTimer = 0;
+    this._lastSkillDef = null;
+    this.finisherBanner = null;
+    this.finisherTableauFrozen = false;
+    this._finisherVictimUid = null;
+    this.heavyCritImpactTimer = 0;
+    this.stressBwMix = 0;
+    this.stressBwHolding = false;
+    this.bwFadeMix = 0;
+    this.bwFadeTarget = 0;
+    this._printGrainPattern = this._buildPrintGrainPattern();
     this.screenBloodWipe = null; // Full-screen crimson blood splatter hiding hero -> corpse swap
     this.corpseSwapSplats = [];  // Localized expanding blood-splatter bursts directly over unit on corpse swap
     this.blockShieldFx = [];     // Reptilian scale-shield shimmer on BLOCKED hits
@@ -1291,19 +1429,24 @@ export class ArenaRenderer {
     const isAttack = skillDef.target_team === "enemy";
     this._beginSkillCloseup(actorVis, targets, isAttack);
     const sName = this.lang === "zh" ? skillDef.name_zh : skillDef.name_en;
-    this.moveBanner = { text: sName, age: 0, life: 1.45 };
+    const isTransform = !!(skillDef.is_transform || skillDef.id === "transform");
+    this.moveBanner = { text: sName, age: 0, life: isTransform ? 2.15 : 1.45 };
     if (actorVis) {
-      actorVis.overrideTimer = 1.05 / this.playbackSpeed;
+      actorVis.overrideTimer = (isTransform ? 2.25 : 1.05) / this.playbackSpeed;
       actorVis.lungeOffsetX = actorVis.isEnemy ? -52 : 52;
       this._loadUnitAnim(actorVis, skillDef.anim || "combat", false);
-      if (this.closeupEnabled) this.camTargetZoom = 1.25;
+      if (this.closeupEnabled) this.camTargetZoom = isTransform ? 1.32 : 1.25;
       if (skillDef.self_move || skillDef.push || skillDef.pull || skillDef.shuffle_target) {
         this._triggerBgMotionBlur(0.62);
       }
-      if (skillDef.is_transform || skillDef.id === "transform") {
-        this._triggerCaSpike(0.115, 0.78);
-        this._triggerShake(0.48, 19);
-        this._triggerFlash("rgba(185, 35, 75, 0.34)");
+      if (isTransform) {
+        this._transformStartMs = performance.now();
+        // Delay chromatic aberration & shock impact until the actual morph frame (~0.78s into transform anim)
+        this._pendingTransformBurst = {
+          uid: actorVis.uid,
+          timer: 0.78 / this.playbackSpeed,
+          fired: false,
+        };
       }
       if (skillDef.fx) {
         this._spawnAttachedHeroFx(actorVis.unit.hero_id, skillDef.fx, actorVis.uid, "fxskill", 0);
@@ -1350,6 +1493,19 @@ export class ArenaRenderer {
 
     let hadResolveCheck = false;
     let hadHeartAttack = false;
+
+    // Detect match-ending decisive Deathblow ("胜负手致死"): tag the final DEATHBLOW before MATCH_END
+    let lastDbEv = null;
+    let matchEndEv = null;
+    for (let k = 0; k < events.length; k++) {
+      if (events[k].type === "DEATHBLOW") lastDbEv = events[k];
+      else if (events[k].type === "MATCH_END") matchEndEv = events[k];
+    }
+    if (lastDbEv && matchEndEv) {
+      lastDbEv._isMatchFinisher = true;
+      matchEndEv._afterFinisherDeathblow = true;
+    }
+
     let i = 0;
     const pendingStressGain = new Set();
     const pendingStressHeal = new Set();
@@ -1415,6 +1571,15 @@ export class ArenaRenderer {
           await this._playSingleEvent(kev);
         }
 
+        // Once the match-ending Deathblow freezes the diorama, skip post-action stress halos /
+        // resolve checks / camera resets and proceed straight to MATCH_END -> Results Poster!
+        if (this.finisherTableauFrozen) {
+          pendingStressGain.clear();
+          pendingStressHeal.clear();
+          pendingDeferred.length = 0;
+          continue;
+        }
+
         if (waveStress) {
           for (const uid of waveStress.gainUids) pendingStressGain.add(uid);
           for (const uid of waveStress.healUids) pendingStressHeal.add(uid);
@@ -1472,6 +1637,15 @@ export class ArenaRenderer {
           if (playbackId !== this.playbackId) return { hadResolveCheck, hadHeartAttack };
           await this._playSingleEvent(kev);
         }
+
+        // Once the match-ending Deathblow freezes the diorama, skip post-action stress halos /
+        // resolve checks / camera resets and proceed straight to MATCH_END -> Results Poster!
+        if (this.finisherTableauFrozen) {
+          pendingStressGain.clear();
+          pendingStressHeal.clear();
+          pendingDeferred.length = 0;
+          continue;
+        }
         if (waveStress && (waveStress.gainUids.size > 0 || waveStress.healUids.size > 0) && playbackId === this.playbackId) {
           this._playPostActionStressHalos(waveStress.gainUids, waveStress.healUids);
           await wait(340);
@@ -1485,6 +1659,10 @@ export class ArenaRenderer {
       }
     }
 
+    if (this.finisherBanner?.active) {
+      // Keep the winning Deathblow close-up frame & B&W tableau intact behind the results modal
+      return { hadResolveCheck, hadHeartAttack };
+    }
     if (this.closeupActive) {
       await wait(380);
     }
@@ -1574,7 +1752,10 @@ export class ArenaRenderer {
                 this._spawnShockwaveGhost(av, tv, false);
               }
               if (d.dmg > 30) {
-                this._triggerCaSpike(0.095, 0.48);
+                // Short high-contrast white-on-black impact frame + sharp radial chromatic aberration!
+                this.heavyCritImpactTimer = Math.max(this.heavyCritImpactTimer, 0.13);
+                this.hitStopTimer = Math.max(this.hitStopTimer, 0.105);
+                this._triggerCaSpike(0.135, 0.28);
               }
               if (this.closeupEnabled) {
                 // Iconic DD CRIT zoom punch!
@@ -1647,6 +1828,7 @@ export class ArenaRenderer {
             this._spawnBlockParticles(av, tv);
           }
           this._spawnPoptext(this.lang === "zh" ? "格挡！" : "BLOCKED!", head.x, head.y - 25 - dy, "#8fd6ff", "#092538", 34, 1.2, "pop_block");
+          this._spawnBehindUnitCallout(tv, "BLOCK!", "block");
         }
       } else if (t === "HEAL") {
         const tv = this.unitVisuals.get(d.unit_uid);
@@ -1756,7 +1938,13 @@ export class ArenaRenderer {
           };
           const spec = map[d.status];
           if (spec) this._spawnPoptext(spec[0], head.x, head.y - 60 - dy, spec[1], "#120a04", 26, 1.2, spec[2]);
-          if (d.status === "stun") this._spawnAttachedGlobalFx("halo", tv.uid, "fxhead", -24, 0.9, "stunned");
+          if (d.status === "stun") {
+            this._spawnAttachedGlobalFx("halo", tv.uid, "fxhead", -24, 0.9, "stunned");
+            this._spawnBehindUnitCallout(tv, "STUN!", "stun");
+          }
+          if (d.status === "mark") {
+            this._spawnBehindUnitCallout(tv, "MARKED!", "marked");
+          }
           if (d.status === "daze") this._spawnAttachedGlobalFx("halo", tv.uid, "fxhead", -24, 0.9, "dazed");
         }
       } else if (t === "GUARD_SET") {
@@ -1931,17 +2119,27 @@ export class ArenaRenderer {
       }
 
       // Authentic Darkest Dungeon Move Name Banner (overlays/movename_frame.png)
+      const isTransform = d.skill_id === "transform" || !!d.is_transform;
+      this._lastSkillCast = {
+        actorUid: d.actor_uid,
+        targetUids: actualTargetUids.slice(),
+        skillDef: d,
+        heroId: d.hero_id || actorVis?.unit?.hero_id || "",
+      };
       const sName = this.lang === "zh" ? d.name_zh : d.name_en;
-      this.moveBanner = { text: sName, age: 0, life: 1.4 };
+      this.moveBanner = { text: sName, age: 0, life: isTransform ? 2.15 : 1.4 };
 
       if (ev._hasMove || d.self_move || d.push || d.pull) {
         this._triggerBgMotionBlur(0.62);
       }
-      if (d.skill_id === "transform" && !alreadyPreviewed) {
-        this._triggerCaSpike(0.115, 0.78);
-        this._triggerShake(0.48, 19);
-        this._triggerFlash("rgba(185, 35, 75, 0.34)");
-        if (actorVis) this._kickUpDust(actorVis.x, 1.5);
+      if (isTransform && !alreadyPreviewed) {
+        this._transformStartMs = performance.now();
+        // Delay chromatic aberration & shock impact until the actual transformation moment in the animation
+        this._pendingTransformBurst = {
+          uid: actorVis?.uid || d.actor_uid,
+          timer: 0.78 / this.playbackSpeed,
+          fired: false,
+        };
       }
       if (ev._deathblowUid) {
         const dbVictim = this.unitVisuals.get(ev._deathblowUid);
@@ -1951,10 +2149,10 @@ export class ArenaRenderer {
       // ZERO pre-cast dead delay! Animation, FX, and Sound trigger instantaneously!
       if (actorVis && !alreadyPreviewed) {
         this.audio?.playHeroSkill(d.hero_id, d.sfx_hint, d.skill_id);
-        actorVis.overrideTimer = 1.0 / this.playbackSpeed;
+        actorVis.overrideTimer = (isTransform ? 2.25 : 1.0) / this.playbackSpeed;
         actorVis.lungeOffsetX = actorVis.isEnemy ? -52 : 52;
         this._loadUnitAnim(actorVis, d.anim || "combat", false);
-        if (this.closeupEnabled) this.camTargetZoom = 1.25;
+        if (this.closeupEnabled) this.camTargetZoom = isTransform ? 1.32 : 1.25;
         if (d.fx) {
           this._spawnAttachedHeroFx(d.hero_id, d.fx, actorVis.uid, "fxskill", 0);
         }
@@ -1987,6 +2185,7 @@ export class ArenaRenderer {
           this._beginDeathblowImpactFrame(vis, this.unitVisuals.get(ev._deathblowUid) || tv);
         }
         this.moveBanner = { text: this.lang === "zh" ? "反击！" : "RIPOSTE!", age: 0, life: 1.0 };
+        this._spawnBehindUnitCallout(vis, "RIPOSTE!", "riposte");
         this.audio?.playStatus("riposte");
         vis.lungeOffsetX = vis.isEnemy ? -55 : 55;
         vis.overrideTimer = 0.85 / this.playbackSpeed;
@@ -2043,6 +2242,12 @@ export class ArenaRenderer {
       };
       this._triggerShake(0.4, 15);
       this._triggerFlash(d.is_virtue ? "rgba(255, 220, 120, 0.35)" : "rgba(180, 0, 0, 0.38)");
+      if (!d.is_virtue) {
+        // Affliction close-up: keep full color at start and smoothly transition into B&W + CA during the anim,
+        // then recover back to full color over 2.5s after the animation finishes!
+        this.stressBwHolding = true;
+        this._triggerCaSpike(0.115, 1.35);
+      }
       this.audio?.playResolveCheck(!!d.is_virtue);
       if (tv) {
         tv.overrideTimer = 1.5 / this.playbackSpeed;
@@ -2050,6 +2255,9 @@ export class ArenaRenderer {
         this._spawnAttachedGlobalFx("halo", tv.uid, "fxhead", -55, 1.0, d.is_virtue ? "heroic" : "afflicted");
       }
       await wait(1100);
+      if (!d.is_virtue) {
+        this.stressBwHolding = false;
+      }
       return;
     }
 
@@ -2060,6 +2268,10 @@ export class ArenaRenderer {
       }
       this._triggerShake(0.48, 20);
       this._triggerFlash("rgba(200, 0, 0, 0.45)");
+      // Heart Attack close-up: plunge screen into B&W + chromatic aberration, then recover over 2.5s after anim
+      this.stressBwMix = 1.0;
+      this.stressBwHolding = true;
+      this._triggerCaSpike(0.13, 1.15);
       this.audio?.playHeartAttack();
       if (tv) {
         if (tv.liveHp > 0) {
@@ -2083,15 +2295,28 @@ export class ArenaRenderer {
         this._loadUnitAnim(tv, "defend", false);
       }
       await wait(900);
+      this.stressBwHolding = false;
       return;
     }
 
     if (t === "TRANSFORM") {
       const av = this.unitVisuals.get(d.actor_uid || d.unit_uid);
-      this._triggerCaSpike(0.115, 0.78);
-      this._triggerShake(0.48, 19);
-      this._triggerFlash("rgba(185, 35, 75, 0.34)");
-      if (av) this._kickUpDust(av.x, 1.5);
+      if (av) {
+        av.overrideTimer = Math.max(av.overrideTimer || 0, 1.95 / this.playbackSpeed);
+      }
+      // If transform wasn't already scheduled by SKILL_USE/preview, schedule delayed climax burst
+      if (!this._pendingTransformBurst) {
+        this._transformStartMs = performance.now();
+        this._pendingTransformBurst = {
+          uid: av?.uid || d.actor_uid || d.unit_uid,
+          timer: 0.78 / this.playbackSpeed,
+          fired: false,
+        };
+      }
+      // Hold the close-up long enough for the full slow transform animation to play out cleanly!
+      const elapsed = this._transformStartMs > 0 ? (performance.now() - this._transformStartMs) * this.playbackSpeed : 0;
+      const holdMs = Math.max(450, 1850 - elapsed);
+      await wait(holdMs);
       return;
     }
 
@@ -2159,8 +2384,39 @@ export class ArenaRenderer {
           null
         );
       }
+      if (ev._isMatchFinisher) {
+        // Match-ending decisive Deathblow:
+        // Capture the peak impact moment (~280ms after impact release) while blood spray, hit/skill FX,
+        // and both heroes' strike/recoil poses are still blazing — then FREEZE the entire diorama!
+        this._finisherVictimUid = d.unit_uid;
+        if (tv) tv.overrideTimer = 999;
+        if (av) av.overrideTimer = 999;
+        await wait(280);
+        if (playbackId !== this.playbackId) return;
+
+        this.finisherTableauFrozen = true;
+        this.deathblowHighlightTimer = Math.min(this.deathblowHighlightTimer, 0.52);
+        this.spotlightAlpha = 0.78;
+        this.spotlightTargetAlpha = 0.78;
+        if (tv) {
+          tv.alpha = 1.0;
+          tv.deathDissolve = -1;
+        }
+        // Fade from intense Deathblow palette back to normal colors (darkened background)
+        await wait(560);
+        if (playbackId !== this.playbackId) return;
+        this.finisherBanner = {
+          active: true,
+          age: 0,
+          text: "DEATH BLOW!",
+        };
+        this._triggerShake(0.26, 10);
+        return;
+      }
+
       await wait(680);
       if (playbackId !== this.playbackId) return;
+
       // On a CRIT deathblow (which obliterates the hero with no corpse), envelop the vanishing hero
       // in a massive billowing crimson blood-mist cloud so the disappearance is completely concealed!
       if (tv && (d.crit || d.is_crit || d.corpse_prevented || d.no_corpse || this.closeupCrit)) {
@@ -2174,6 +2430,10 @@ export class ArenaRenderer {
     }
 
     if (t === "CORPSE_SPAWNED") {
+      // Do not replace the winning Deathblow victim with a corpse while the finisher diorama is frozen!
+      if (this.finisherTableauFrozen || (this._finisherVictimUid && d.unit_uid === this._finisherVictimUid)) {
+        return;
+      }
       // Real Darkest Dungeon corpse arrival: dark smoke & dust cloud (fx/death_corpse_medium)
       // + hero's unique dead skeleton (crusader.sprite.dead.skel -> helmet/sword in dirt)!
       const tv = this.unitVisuals.get(d.unit_uid);
@@ -2182,16 +2442,7 @@ export class ArenaRenderer {
         tv.alpha = 1.0;
         tv.overrideTimer = 0;
         this._loadUnitAnim(tv, "dead", true, "dead");
-        // Expanding dark-crimson blood splatter directly over the unit conceals the instant hero -> corpse swap!
-        this.corpseSwapSplats.push({
-          mode: "swap",
-          x: tv.x,
-          y: tv.y - 145 * HERO_SCALE,
-          scale: tv.scaleMul || 1.0,
-          age: 0,
-          life: 0.78,
-          angle: Math.random() * Math.PI * 2,
-        });
+        this._spawnBloodMistCloud(tv.x, tv.y - 125 * HERO_SCALE, (tv.scaleMul || 1.0) * 0.85);
         this._spawnAttachedGlobalFx("death_corpse_medium", tv.uid, "fxchest", 20, 1.05, "death");
       }
       await wait(240);
@@ -2199,6 +2450,9 @@ export class ArenaRenderer {
     }
 
     if (t === "CORPSE_CLEARED" || t === "CORPSE_DESTROYED" || t === "CORPSE_DECAYED") {
+      if (this.finisherTableauFrozen || (this._finisherVictimUid && d.unit_uid === this._finisherVictimUid)) {
+        return;
+      }
       const tv = this.unitVisuals.get(d.unit_uid);
       if (tv) {
         // Large-area billowing crimson blood mist completely shrouds the obliterated corpse's disappearance
@@ -2215,6 +2469,16 @@ export class ArenaRenderer {
     }
 
     if (t === "MATCH_END" || t === "SURRENDER") {
+      if (t === "MATCH_END" && ev._afterFinisherDeathblow && this.finisherBanner?.active) {
+        // Hold the behind-hero "DEATH BLOW!" tableau, then smoothly fade to black-and-white
+        // before main.js reveals the match results & statistics modal!
+        await wait(1450);
+        if (playbackId !== this.playbackId) return;
+        this.audio?.playMatchEnd();
+        this.bwFadeTarget = 1.0;
+        await wait(1250);
+        return;
+      }
       this._closeCurtain();
       this.audio?.playMatchEnd();
       await wait(950);
@@ -2222,6 +2486,10 @@ export class ArenaRenderer {
   }
 
   _resetCamera() {
+    if (this._lastSkillCast) {
+      this._spawnPostSkillOutro(this._lastSkillCast);
+      this._lastSkillCast = null;
+    }
     const wasInCloseup = this.closeupActive || this.spotlightAlpha > 0.02 || Math.abs(this.camZoom - 1.0) > 0.01;
     this.closeupActive = false;
     this.camTargetZoom = 1.0;
@@ -2448,8 +2716,11 @@ export class ArenaRenderer {
         if (d.alpha <= 0.01) this.groundDecals.splice(i, 1);
       }
     }
-    if (this.vfx.ambientParticles) {
+    if (this.vfx.ambientParticles && !this.finisherTableauFrozen) {
       this._updateArenaCritters(dt);
+    }
+    if (!this.finisherTableauFrozen) {
+      this._updateSkillVfx(dt);
     }
 
     // Update Deathblow impact-frame & highlight envelope (even during hit-stop!)
@@ -2467,6 +2738,35 @@ export class ArenaRenderer {
         this.caSpikeDuration = 0;
       }
     }
+    if (this.heavyCritImpactTimer > 0) {
+      this.heavyCritImpactTimer = Math.max(0, this.heavyCritImpactTimer - dt);
+    }
+    if (this.stressBwHolding) {
+      // Smoothly transition from full color into B&W during Affliction animation (~0.95s ramp)
+      if (this.stressBwMix < 1.0) {
+        this.stressBwMix = Math.min(1.0, this.stressBwMix + dt / 0.95);
+      }
+    } else if (this.stressBwMix > 0) {
+      // Smooth 2.5s recovery back to full color after Affliction / Heart Attack close-up finishes
+      this.stressBwMix = Math.max(0, this.stressBwMix - dt / 2.5);
+    }
+    // Delayed Abomination transformation climax: fire CA spike, crimson flash, shake & eldritch burst
+    // at the exact morph moment in the slow transformation animation!
+    if (this._pendingTransformBurst && !this._pendingTransformBurst.fired) {
+      this._pendingTransformBurst.timer -= dt;
+      if (this._pendingTransformBurst.timer <= 0) {
+        this._pendingTransformBurst.fired = true;
+        const av = this._pendingTransformBurst.uid ? this.unitVisuals.get(this._pendingTransformBurst.uid) : null;
+        this._triggerCaSpike(0.14, 0.92);
+        this._triggerShake(0.52, 21);
+        this._triggerFlash("rgba(185, 35, 75, 0.38)");
+        if (av) {
+          this._kickUpDust(av.x, 1.75);
+          this._spawnSkillOutroBurst(av, { kind: "eldritch", color: "#c82850", accent: "#74e84c", ring: true, count: 22 });
+        }
+        this._pendingTransformBurst = null;
+      }
+    }
     if (this.deathblowFreezeTimer > 0) {
       this.deathblowFreezeTimer = Math.max(0, this.deathblowFreezeTimer - dt);
       this.deathblowMix = 1.0;
@@ -2475,12 +2775,46 @@ export class ArenaRenderer {
       if (this.deathblowMix > 0) this.deathblowMix = Math.max(0, this.deathblowMix - dt * 0.95);
       if (this.deathblowBgDim > 0) this.deathblowBgDim = Math.max(0, this.deathblowBgDim - dt * 1.05);
     }
+    if (this.finisherBanner?.active) {
+      this.finisherBanner.age += dt;
+      this.spotlightTargetAlpha = 0.78;
+    }
+    if (this.bwFadeMix !== this.bwFadeTarget) {
+      const step = dt * 0.92;
+      if (this.bwFadeMix < this.bwFadeTarget) {
+        this.bwFadeMix = Math.min(this.bwFadeTarget, this.bwFadeMix + step);
+      } else {
+        this.bwFadeMix = Math.max(this.bwFadeTarget, this.bwFadeMix - step);
+      }
+    }
 
     // Hit-stop impact freeze frame (iconic Darkest Dungeon blow weight!)
     if (this.hitStopTimer > 0) {
       this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
       if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
       if (this.flashAlpha > 0) this.flashAlpha = Math.max(0, this.flashAlpha - dt * 1.4);
+      return;
+    }
+
+    // Winning Deathblow Frozen Diorama:
+    // Hold close-up camera, both heroes' strike/recoil poses, suspended mid-air blood particles,
+    // and active hit/skill FX completely frozen in time while DEATH BLOW! pops behind them and fades to B&W!
+    if (this.finisherTableauFrozen) {
+      if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
+      if (this.flashAlpha > 0) this.flashAlpha = Math.max(0, this.flashAlpha - dt * 1.6);
+      if (this.moveBanner) {
+        this.moveBanner.age += dt;
+        if (this.moveBanner.age >= this.moveBanner.life) this.moveBanner = null;
+      }
+      for (let i = this.poptexts.length - 1; i >= 0; i--) {
+        const p = this.poptexts[i];
+        p.age += dt;
+        p.y -= dt * 28;
+        if (p.age >= p.life) this.poptexts.splice(i, 1);
+      }
+      if (this.vfx.ambientParticles) {
+        this._updateAmbientParticles(dt * 0.18);
+      }
       return;
     }
 
@@ -2665,7 +2999,7 @@ export class ArenaRenderer {
       const fx = this.activeFx[i];
       fx.spine.update(spdDt);
       fx.ttl -= spdDt;
-      if (fx.ttl <= 0 || fx.spine.finished) this.activeFx.splice(i, 1);
+      if ((fx.ttl <= 0 || fx.spine.finished) && !this._finisherVictimUid) this.activeFx.splice(i, 1);
     }
 
     for (let i = this.poptexts.length - 1; i >= 0; i--) {
@@ -2673,6 +3007,11 @@ export class ArenaRenderer {
       p.age += dt;
       p.y -= dt * 46;
       if (p.age >= p.life) this.poptexts.splice(i, 1);
+    }
+    for (let i = this.behindCallouts.length - 1; i >= 0; i--) {
+      const c = this.behindCallouts[i];
+      c.age += dt;
+      if (c.age >= c.life) this.behindCallouts.splice(i, 1);
     }
 
     if (this.moveBanner) {
@@ -2738,14 +3077,16 @@ export class ArenaRenderer {
   }
 
   _spawnBloodMistCloud(x, y, scale = 1.0) {
+    // Cohesive pre-baked spray-paint blood occlusion over vanishing hero/corpse (no harsh color blocks!)
     this.corpseSwapSplats.push({
-      mode: "mist",
+      mode: "spray_cover",
       x,
       y,
       scale,
       age: 0,
-      life: 1.38,
+      life: 0.96,
       angle: Math.random() * Math.PI * 2,
+      stamp: Math.floor(Math.random() * this._corpseSprayStamps.length),
     });
   }
 
@@ -2764,34 +3105,96 @@ export class ArenaRenderer {
     const decalSizeMul = 0.58 + dmgScale * 0.52;
     const decalProb = Math.min(0.82, (0.42 + dmgScale * 0.24) / Math.max(1.0, Math.sqrt(pScale)));
     for (let i = 0; i < count; i++) {
-      // Wider 3D depth spread so blood splatters land both far behind and well in front of the characters!
+      // Differentiate into 3 distinct blood classes:
+      // 1) "mist" (~16%): large billowing aerosol blood mist clouds
+      // 2) "drop" (~42%): cohesive heavy ballistic liquid blood teardrops
+      // 3) "speck" (~42%): tiny high-speed spray-paint micro-particles
+      const roll = Math.random();
+      const bloodClass = roll < 0.16 ? "mist" : (roll < 0.58 ? "drop" : "speck");
       const z = 0.58 + Math.random() * 0.90;
-      const speed = ((110 + Math.random() * (220 + dmgScale * 140)) / Math.max(0.65, z));
-      const spread = (Math.random() - 0.32) * 1.18;
-      const vx = dirX * Math.cos(spread) * speed + (Math.random() - 0.5) * 95;
-      const vy = -Math.abs(Math.sin(spread)) * speed - (45 + Math.random() * (110 + dmgScale * 60));
-      const groundY = targetVis.y + (z - 1.0) * 115 + (Math.random() - 0.5) * 26;
-      this.combatParticles.push({
-        kind: "blood",
-        rgb: this._pickBloodColor(isCrit),
-        shape: Math.floor(Math.random() * 6),
-        tone: (isCrit && Math.random() < 0.62) || Math.random() < 0.45 ? 1 : 0,
-        rot0: (Math.random() - 0.5) * 0.55,
-        spin: (Math.random() - 0.5) * 3.2,
-        x: chest.x + (Math.random() - 0.5) * 28,
-        y: chest.y + (Math.random() - 0.5) * 44,
-        z,
-        vx,
-        vy,
-        gravity: 940,
-        r: ((1.6 + Math.random() * (1.8 + dmgScale * 1.4)) / Math.max(0.65, z)),
-        alpha: 0.80 + Math.random() * 0.18,
-        age: 0,
-        life: 0.75 + Math.random() * 0.55,
-        groundY: Math.max(GROUND_Y - 66, Math.min(GROUND_Y + 60, groundY)),
-        leaveDecal: Math.random() < decalProb,
-        decalSizeMul,
-      });
+      const spread = (Math.random() - 0.32) * (bloodClass === "speck" ? 1.48 : 1.12);
+
+      if (bloodClass === "mist") {
+        const speed = (145 + Math.random() * (215 + dmgScale * 110)) / Math.max(0.7, z);
+        this.combatParticles.push({
+          kind: "blood",
+          bloodClass: "mist",
+          rgb: this._pickBloodColor(isCrit),
+          shape: Math.floor(Math.random() * 3),
+          tone: isCrit ? 1 : 0,
+          rot0: Math.random() * Math.PI * 2,
+          spin: (Math.random() - 0.5) * 1.4,
+          x: chest.x + (Math.random() - 0.5) * 28,
+          y: chest.y + (Math.random() - 0.5) * 42,
+          z,
+          vx: dirX * Math.cos(spread) * speed + (Math.random() - 0.5) * 75,
+          vy: -Math.abs(Math.sin(spread)) * speed * 0.62 - (38 + Math.random() * 78),
+          gravity: 55,
+          drag: 0.968,
+          r: (18 + Math.random() * (18 + dmgScale * 14)) / Math.max(0.72, z),
+          alpha: 0.36 + Math.random() * 0.18,
+          age: 0,
+          life: 0.72 + Math.random() * 0.45,
+          groundY: GROUND_Y + 999,
+          leaveDecal: false,
+          decalSizeMul,
+        });
+      } else if (bloodClass === "drop") {
+        const speed = ((125 + Math.random() * (225 + dmgScale * 140)) / Math.max(0.65, z));
+        const vx = dirX * Math.cos(spread) * speed + (Math.random() - 0.5) * 85;
+        const vy = -Math.abs(Math.sin(spread)) * speed - (55 + Math.random() * (115 + dmgScale * 60));
+        const groundY = targetVis.y + (z - 1.0) * 115 + (Math.random() - 0.5) * 26;
+        this.combatParticles.push({
+          kind: "blood",
+          bloodClass: "drop",
+          rgb: this._pickBloodColor(isCrit),
+          shape: Math.floor(Math.random() * 3),
+          tone: (isCrit && Math.random() < 0.65) || Math.random() < 0.45 ? 1 : 0,
+          rot0: (Math.random() - 0.5) * 0.35,
+          spin: (Math.random() - 0.5) * 1.4,
+          x: chest.x + (Math.random() - 0.5) * 24,
+          y: chest.y + (Math.random() - 0.5) * 40,
+          z,
+          vx,
+          vy,
+          gravity: 980,
+          r: ((2.5 + Math.random() * (2.6 + dmgScale * 1.6)) / Math.max(0.68, z)),
+          alpha: 0.88 + Math.random() * 0.12,
+          age: 0,
+          life: 0.78 + Math.random() * 0.52,
+          groundY: Math.max(GROUND_Y - 66, Math.min(GROUND_Y + 60, groundY)),
+          leaveDecal: Math.random() < decalProb,
+          decalSizeMul,
+        });
+      } else {
+        const speed = ((150 + Math.random() * (310 + dmgScale * 175)) / Math.max(0.65, z));
+        const vx = dirX * Math.cos(spread) * speed + (Math.random() - 0.5) * 125;
+        const vy = -Math.abs(Math.sin(spread)) * speed - (40 + Math.random() * 135);
+        const groundY = targetVis.y + (z - 1.0) * 115 + (Math.random() - 0.5) * 28;
+        this.combatParticles.push({
+          kind: "blood",
+          bloodClass: "speck",
+          rgb: this._pickBloodColor(isCrit),
+          shape: Math.floor(Math.random() * 6),
+          tone: isCrit ? 1 : 0,
+          rot0: Math.random() * Math.PI * 2,
+          spin: (Math.random() - 0.5) * 5.0,
+          x: chest.x + (Math.random() - 0.5) * 28,
+          y: chest.y + (Math.random() - 0.5) * 44,
+          z,
+          vx,
+          vy,
+          gravity: 660,
+          drag: 0.972,
+          r: ((1.0 + Math.random() * 1.55) / Math.max(0.7, z)),
+          alpha: 0.72 + Math.random() * 0.24,
+          age: 0,
+          life: 0.52 + Math.random() * 0.42,
+          groundY: Math.max(GROUND_Y - 66, Math.min(GROUND_Y + 60, groundY)),
+          leaveDecal: false,
+          decalSizeMul: decalSizeMul * 0.65,
+        });
+      }
     }
     const maxPool = Math.round(480 + Math.max(0, pScale) * 320);
     if (this.combatParticles.length > maxPool) {
@@ -2872,40 +3275,97 @@ export class ArenaRenderer {
     const decalProb = Math.min(0.82, 0.72 / Math.max(1.0, Math.sqrt(pScale)));
     for (let i = 0; i < count; i++) {
       const z = 0.68 + Math.random() * 0.62;
+      const roll = Math.random();
+      const bloodClass = roll < 0.18 ? "mist" : (roll < 0.58 ? "drop" : "speck");
       const isRadial = i % 3 === 0;
       const ang = isRadial
         ? (Math.random() * Math.PI * 2)
         : ((Math.random() - 0.35) * 1.45 + (dirX > 0 ? 0 : Math.PI));
-      const speed = (140 + Math.random() * 440) / z;
-      const vx = Math.cos(ang) * speed;
-      const vy = Math.sin(ang) * speed - (90 + Math.random() * 190);
-      const groundY = victimVis.y + (z - 1.0) * 48 + (Math.random() - 0.5) * 14;
-      const r = Math.round(162 + Math.random() * 68); // Vivid arterial scarlet highlighted in B&W + color!
-      const g = Math.round(8 + Math.random() * 16);
-      const b = Math.round(12 + Math.random() * 18);
-      this.combatParticles.push({
-        kind: "deathblow_blood",
-        highlight: true,
-        rgb: `${r}, ${g}, ${b}`,
-        shape: Math.floor(Math.random() * 6),
-        tone: 2,
-        rot0: (Math.random() - 0.5) * 0.65,
-        spin: (Math.random() - 0.5) * 3.8,
-        x: chest.x + (Math.random() - 0.5) * 42,
-        y: chest.y + (Math.random() - 0.5) * 64,
-        z,
-        vx,
-        vy,
-        gravity: 480 + Math.random() * 260,
-        drag: 0.985,
-        r: (2.4 + Math.random() * 4.2) / z,
-        alpha: 0.92 + Math.random() * 0.08,
-        age: 0,
-        life: 1.75 + Math.random() * 1.15,
-        groundY: Math.max(GROUND_Y - 36, Math.min(GROUND_Y + 32, groundY)),
-        leaveDecal: Math.random() < decalProb,
-        decalSizeMul: 1.45 + Math.random() * 0.65,
-      });
+      const rCol = Math.round(162 + Math.random() * 68);
+      const gCol = Math.round(8 + Math.random() * 16);
+      const bCol = Math.round(12 + Math.random() * 18);
+
+      if (bloodClass === "mist") {
+        const speed = (185 + Math.random() * 310) / z;
+        this.combatParticles.push({
+          kind: "deathblow_blood",
+          bloodClass: "mist",
+          highlight: true,
+          rgb: `${rCol}, ${gCol}, ${bCol}`,
+          shape: Math.floor(Math.random() * 3),
+          tone: 1,
+          rot0: Math.random() * Math.PI * 2,
+          spin: (Math.random() - 0.5) * 1.3,
+          x: chest.x + (Math.random() - 0.5) * 44,
+          y: chest.y + (Math.random() - 0.5) * 62,
+          z,
+          vx: Math.cos(ang) * speed,
+          vy: Math.sin(ang) * speed - (65 + Math.random() * 125),
+          gravity: 45,
+          drag: 0.968,
+          r: (26 + Math.random() * 34) / z,
+          alpha: 0.44 + Math.random() * 0.18,
+          age: 0,
+          life: 1.65 + Math.random() * 1.0,
+          groundY: GROUND_Y + 999,
+          leaveDecal: false,
+          decalSizeMul: 1.2,
+        });
+      } else if (bloodClass === "drop") {
+        const speed = (150 + Math.random() * 410) / z;
+        const groundY = victimVis.y + (z - 1.0) * 48 + (Math.random() - 0.5) * 14;
+        this.combatParticles.push({
+          kind: "deathblow_blood",
+          bloodClass: "drop",
+          highlight: true,
+          rgb: `${rCol}, ${gCol}, ${bCol}`,
+          shape: Math.floor(Math.random() * 3),
+          tone: 2,
+          rot0: (Math.random() - 0.5) * 0.45,
+          spin: (Math.random() - 0.5) * 2.2,
+          x: chest.x + (Math.random() - 0.5) * 38,
+          y: chest.y + (Math.random() - 0.5) * 58,
+          z,
+          vx: Math.cos(ang) * speed,
+          vy: Math.sin(ang) * speed - (95 + Math.random() * 185),
+          gravity: 540 + Math.random() * 260,
+          drag: 0.986,
+          r: (3.2 + Math.random() * 4.4) / z,
+          alpha: 0.94 + Math.random() * 0.06,
+          age: 0,
+          life: 1.85 + Math.random() * 1.1,
+          groundY: Math.max(GROUND_Y - 36, Math.min(GROUND_Y + 32, groundY)),
+          leaveDecal: Math.random() < decalProb,
+          decalSizeMul: 1.45 + Math.random() * 0.65,
+        });
+      } else {
+        const speed = (190 + Math.random() * 520) / z;
+        const groundY = victimVis.y + (z - 1.0) * 48 + (Math.random() - 0.5) * 14;
+        this.combatParticles.push({
+          kind: "deathblow_blood",
+          bloodClass: "speck",
+          highlight: true,
+          rgb: `${rCol}, ${gCol}, ${bCol}`,
+          shape: Math.floor(Math.random() * 6),
+          tone: 2,
+          rot0: Math.random() * Math.PI * 2,
+          spin: (Math.random() - 0.5) * 5.2,
+          x: chest.x + (Math.random() - 0.5) * 42,
+          y: chest.y + (Math.random() - 0.5) * 64,
+          z,
+          vx: Math.cos(ang) * speed,
+          vy: Math.sin(ang) * speed - (80 + Math.random() * 195),
+          gravity: 390 + Math.random() * 220,
+          drag: 0.976,
+          r: (1.2 + Math.random() * 1.8) / z,
+          alpha: 0.86 + Math.random() * 0.14,
+          age: 0,
+          life: 1.45 + Math.random() * 0.95,
+          groundY: Math.max(GROUND_Y - 36, Math.min(GROUND_Y + 32, groundY)),
+          leaveDecal: false,
+          decalSizeMul: 1.0,
+        });
+      }
     }
     const maxPool = Math.round(480 + Math.max(0, pScale) * 320);
     if (this.combatParticles.length > maxPool) {
@@ -3184,7 +3644,10 @@ export class ArenaRenderer {
       blurAmount: this.bgBlurAlpha,
       shadowDim: this.deathblowBgDim,
     });
-    if (rendered3d) {
+    const heavyCritImpact =
+      this.heavyCritImpactTimer > 0 && this.deathblowFreezeTimer <= 0 && this.deathblowHighlightTimer <= 0;
+
+    if (rendered3d && !heavyCritImpact) {
       ctx.save();
       ctx.drawImage(rendered3d, sx * 0.85, sy * 0.85, STAGE_W, STAGE_H);
       // Warm animated arena overhead torchlight ambience
@@ -3204,7 +3667,7 @@ export class ArenaRenderer {
     ctx.translate(-this.camX, -this.camY);
 
     // Fallback 2D background only if WebGL 3D cylinder isn't available
-    if (!rendered3d) {
+    if (!rendered3d && !heavyCritImpact) {
       this._drawBackground(ctx);
     }
 
@@ -3256,9 +3719,33 @@ export class ArenaRenderer {
       else backUnits.push(v);
     }
 
-    for (let i = 0; i < backUnits.length; i++) this._drawUnit(ctx, backUnits[i], false);
+    // 3b. On-select hand-inked skill aura, behind-hero blood mist (non-spotlight) & behind-hero callouts
+    if (!heavyCritImpact) {
+      this._drawArmedSkillAura(ctx);
+      if (!hasSpotlight && this.vfx.combatParticles && this.combatParticles.length) {
+        this._drawCombatParticles(ctx, "back");
+      }
+      if (this.behindCallouts.length) this._drawBehindCallouts(ctx, false);
+      for (let i = 0; i < backUnits.length; i++) this._drawUnit(ctx, backUnits[i], false);
+    }
 
-    if (this.spotlightAlpha > 0.02) {
+    // GPU-fast selective B&W desaturation ONLY on the background & backUnits (zero ctx.filter stall!):
+    // Everything drawn below (DEATH BLOW! title, foreground heroes, FX, particles) stays FULL COLOR!
+    if (!heavyCritImpact && this.bwFadeMix > 0.005) {
+      ctx.save();
+      ctx.globalCompositeOperation = "saturation";
+      ctx.fillStyle = `rgba(128, 128, 128, ${Math.min(1, this.bwFadeMix).toFixed(3)})`;
+      ctx.fillRect(-400, -300, STAGE_W + 800, STAGE_H + 600);
+      ctx.restore();
+    }
+
+    if (heavyCritImpact) {
+      // Heavy CRIT (>30 DMG) 2-Tone Impact Frame: pure black backdrop, pure white foreground heroes/FX/particles!
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(-400, -300, STAGE_W + 800, STAGE_H + 600);
+      const impactUnits = frontUnits.length ? frontUnits : backUnits;
+      for (let i = 0; i < impactUnits.length; i++) this._drawUnit(ctx, impactUnits[i], true);
+    } else if (this.spotlightAlpha > 0.02) {
       // During Deathblow, tint the darkened backdrop into ominous deep blood-crimson!
       const dbBg = this.deathblowBgDim;
       const bgR = Math.round(3 + dbBg * 56);
@@ -3272,12 +3759,23 @@ export class ArenaRenderer {
       ctx.drawImage(this._spotlightRimCanvas, STAGE_W * 0.5 - 620, STAGE_H * 0.58 - 620, 1240, 1240);
       ctx.restore();
 
+      // Match-ending winning Deathblow: standalone woodcut "DEATH BLOW!" behind foreground characters!
+      if (this.finisherBanner?.active) {
+        this._drawFinisherBannerBehindHeroes(ctx, this.finisherBanner);
+      }
+      if (this.behindCallouts.length) this._drawBehindCallouts(ctx, true);
+      if (this.vfx.combatParticles && this.combatParticles.length) {
+        this._drawCombatParticles(ctx, "back");
+      }
+
       for (let i = 0; i < frontUnits.length; i++) this._drawUnit(ctx, frontUnits[i], true);
     }
 
-    // 4. Bone-attached One-shot Spine FX (smoothly fading white impact tint during Deathblow — never affects stress halos!)
+    // 4. Bone-attached One-shot Spine FX (pure white during heavy CRIT impact frame or Deathblow — never affects stress halos!)
     const dbBlend = this.deathblowHighlightTimer > 0 ? Math.min(1.0, this.deathblowHighlightTimer / 0.72) : 0;
-    const fxFilter = dbBlend > 0.01 ? this._lerpColorFilter(this._fxLerpFilter, FILTER_DEATHBLOW_WHITE, dbBlend) : null;
+    const fxFilter = heavyCritImpact
+      ? FILTER_DEATHBLOW_WHITE
+      : (dbBlend > 0.01 ? this._lerpColorFilter(this._fxLerpFilter, FILTER_DEATHBLOW_WHITE, dbBlend) : null);
     for (const fx of this.activeFx) {
       const parentVis = this.unitVisuals.get(fx.attachUid);
       if (!parentVis) continue;
@@ -3285,7 +3783,8 @@ export class ArenaRenderer {
       fx.spine.draw(ctx, pt.x, pt.y, pt.scale * (fx.scaleFactor || 1.0), pt.flipX, 1.0, fx.isStressFx ? null : fxFilter);
     }
 
-    // 4a. Reptilian scale-shield shimmer, phantom dodge streaks & localized corpse-swap blood bursts
+    // 4a-4c. Foreground FX & particles (pure white silhouette during heavy CRIT >30 impact frame, zero ctx.filter stall!)
+    this._forceWhiteParticles = heavyCritImpact;
     if (this.blockShieldFx.length) {
       this._drawBlockShieldFx(ctx);
     }
@@ -3296,9 +3795,12 @@ export class ArenaRenderer {
       this._drawCorpseSwapSplats(ctx);
     }
 
-    // 4b. Flying combat impact splatter & continuous Bleed/Blight DoT particles
+    // 4b. Flying combat impact splatter, continuous Bleed/Blight DoT particles & skill telegraph/outro VFX
     if (this.vfx.combatParticles && this.combatParticles.length) {
-      this._drawCombatParticles(ctx);
+      this._drawCombatParticles(ctx, "front");
+    }
+    if (this.skillOutroFx.length) {
+      this._drawSkillOutroFx(ctx);
     }
 
     // 4c. Foreground ground smoke wisps, descending spiders & 3D dust/light motes
@@ -3307,6 +3809,7 @@ export class ArenaRenderer {
       this._drawAmbientParticles(ctx, "front");
       if (this.arenaCritters.length) this._drawArenaCritters(ctx, "spider");
     }
+    this._forceWhiteParticles = false;
 
     // 4d. Pre-battle 3-Spotlight Debut sweeping beams over frontline heroes -> center stage!
     if (this.debutSpotlight.active) {
@@ -3330,11 +3833,20 @@ export class ArenaRenderer {
         ctx.drawImage(iconImg, startX, p.y - iconW * 0.82, iconW, iconW);
       }
       ctx.textAlign = "left";
+      ctx.lineJoin = "round";
+      // Hard letterpress ink offset shadow
+      ctx.fillStyle = "rgba(6, 2, 2, 0.88)";
+      ctx.fillText(p.text, startX + iconW + gap + 3, p.y + 4);
       ctx.lineWidth = 6;
       ctx.strokeStyle = p.stroke;
       ctx.strokeText(p.text, startX + iconW + gap, p.y);
       ctx.fillStyle = p.color;
       ctx.fillText(p.text, startX + iconW + gap, p.y);
+      if (this._printGrainPattern) {
+        ctx.globalAlpha = a * 0.24;
+        ctx.fillStyle = this._printGrainPattern;
+        ctx.fillText(p.text, startX + iconW + gap, p.y);
+      }
       ctx.restore();
     }
 
@@ -3420,10 +3932,11 @@ export class ArenaRenderer {
         time: this._frameNow * 0.001,
         bloomThreshold: 0.56 - this.deathblowMix * 0.22,
         bloomKnee: 0.28,
-        bloomIntensity: ppOn && this.vfx.bloom ? (0.36 + this.flashAlpha * 0.28 + (this.closeupCrit ? 0.08 : 0) + this.deathblowMix * 0.55) : 0,
+        bloomIntensity: ppOn && this.vfx.bloom ? (0.36 + this.flashAlpha * 0.28 + (this.closeupCrit ? 0.08 : 0) + this.deathblowMix * 0.55 + (heavyCritImpact ? 0.42 : 0)) : 0,
         caAmount: ppOn && this.vfx.ca ? (0.0065 + shakeNorm * 0.026 + this.flashAlpha * 0.015 + caSpikeVal) : 0,
-        grainAmount: ppOn && this.vfx.grain ? (0.028 + this.deathblowMix * 0.03) : 0,
+        grainAmount: ppOn && this.vfx.grain ? (0.028 + this.deathblowMix * 0.03 + this.bwFadeMix * 0.025 + this.stressBwMix * 0.035) : 0,
         deathblowMix: this.deathblowMix,
+        bwMix: this.stressBwMix,
       });
     }
   }
@@ -3579,10 +4092,583 @@ export class ArenaRenderer {
     ctx.restore();
   }
 
-  _drawCombatParticles(ctx) {
+  _buildPrintGrainPattern() {
+    if (typeof document === "undefined") return null;
+    const c = document.createElement("canvas");
+    c.width = 96;
+    c.height = 96;
+    const g = c.getContext("2d");
+    if (!g) return null;
+    // Woodcut diagonal hatching + letterpress ink speckles
+    g.clearRect(0, 0, 96, 96);
+    g.strokeStyle = "rgba(8, 4, 4, 0.42)";
+    g.lineWidth = 1;
+    for (let x = -96; x < 192; x += 6) {
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x + 96, 96);
+      g.stroke();
+    }
+    let seed = 1337;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < 420; i++) {
+      const px = rnd() * 96;
+      const py = rnd() * 96;
+      const r = 0.5 + rnd() * 1.4;
+      g.fillStyle = rnd() < 0.72 ? "rgba(6, 2, 2, 0.55)" : "rgba(245, 232, 204, 0.22)";
+      g.fillRect(px, py, r, r);
+    }
+    return this.ctx ? this.ctx.createPattern(c, "repeat") : g.createPattern(c, "repeat");
+  }
+
+  _drawPrintedTypography(ctx, text, opts = {}) {
+    const fontSize = opts.fontSize || 104;
+    const topCol = opts.topColor || "#f4e6c8";
+    const midCol = opts.midColor || "#d44236";
+    const botCol = opts.botColor || "#6e1014";
+    const stretchX = opts.stretchX ?? 0.72;
+    const stretchY = opts.stretchY ?? 1.56;
+    const skewX = opts.skewX ?? -0.24; // Aggressive dramatic slant
+    const dissolve = opts.dissolve ?? 0;
+
+    // Render into a reusable offscreen stamp when dissolving so destination-out ink erosion
+    // eats away ONLY the typography without touching the scene behind it!
+    if (dissolve > 0.005 && typeof document !== "undefined") {
+      if (!this._calloutStampCanvas) {
+        this._calloutStampCanvas = document.createElement("canvas");
+        this._calloutStampCanvas.width = 1680;
+        this._calloutStampCanvas.height = 520;
+        this._calloutStampCtx = this._calloutStampCanvas.getContext("2d");
+      }
+      const sc = this._calloutStampCanvas;
+      const sg = this._calloutStampCtx;
+      sg.clearRect(0, 0, sc.width, sc.height);
+      sg.save();
+      sg.translate(sc.width * 0.5, sc.height * 0.5);
+      this._drawPrintedTypography(sg, text, { ...opts, dissolve: 0 });
+      sg.restore();
+
+      // Erode the lettering with organic ink-dissolve blotches (destination-out)
+      sg.save();
+      sg.globalCompositeOperation = "destination-out";
+      let seed = 4211 + text.length * 97;
+      const rnd = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      };
+      const holeCount = Math.floor(28 + dissolve * 195);
+      for (let i = 0; i < holeCount; i++) {
+        const hx = 90 + rnd() * (sc.width - 180);
+        const hy = 30 + rnd() * (sc.height - 60);
+        const hr = (4 + rnd() * 18) * (0.35 + dissolve * 1.65);
+        sg.fillStyle = `rgba(0, 0, 0, ${(0.55 + dissolve * 0.45).toFixed(2)})`;
+        sg.beginPath();
+        sg.ellipse(hx, hy, hr * (0.7 + rnd() * 0.8), hr * (0.5 + rnd() * 0.7), rnd() * Math.PI, 0, Math.PI * 2);
+        sg.fill();
+      }
+      sg.restore();
+
+      ctx.save();
+      ctx.globalAlpha *= Math.max(0, 1 - Math.pow(dissolve, 1.85));
+      ctx.drawImage(sc, -sc.width * 0.5, -sc.height * 0.5);
+      ctx.restore();
+      return;
+    }
+
+    ctx.save();
+    // Exaggerated tall vertically stretched & aggressively slanted poster/woodcut transform
+    ctx.transform(stretchX, -0.055, skewX, stretchY, 0, 0);
+    ctx.font = `900 ${fontSize}px "Impact", "Cinzel", "Arial Narrow", "Georgia", serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    // Measure individual characters so we can give them wild hand-carved uneven height & rhythm
+    const chars = Array.from(text);
+    const widths = chars.map((ch) => ctx.measureText(ch).width * 0.96);
+    const totalW = widths.reduce((a, b) => a + b, 0);
+    const halfH = fontSize * 0.54;
+    const grad = ctx.createLinearGradient(0, -halfH, 0, halfH);
+    grad.addColorStop(0, topCol);
+    grad.addColorStop(0.46, midCol);
+    grad.addColorStop(1, botCol);
+
+    let cursorX = -totalW * 0.5;
+    for (let i = 0; i < chars.length; i++) {
+      const ch = chars[i];
+      const cw = widths[i];
+      const chCenter = cursorX + cw * 0.5;
+      // Subtle wild poster rhythm: endpoints & exclamation slightly taller, slight vertical stagger
+      const isEdge = i === 0 || i === chars.length - 1 || ch === "!";
+      const yScale = isEdge ? 1.12 : (i % 2 === 0 ? 1.03 : 0.95);
+      const yOff = ((i * 37) % 5 - 2) * 2.2;
+      const rot = (((i * 53) % 7) - 3) * 0.012;
+
+      ctx.save();
+      ctx.translate(chCenter, yOff);
+      ctx.rotate(rot);
+      ctx.scale(1.0, yScale);
+
+      // Stroke-free printed fill + woodcut/halftone ink grain inside the glyph
+      ctx.fillStyle = grad;
+      ctx.fillText(ch, 0, 0);
+      if (this._printGrainPattern) {
+        ctx.save();
+        ctx.globalAlpha = opts.grainAlpha ?? 0.44;
+        ctx.fillStyle = this._printGrainPattern;
+        ctx.fillText(ch, 0, 0);
+        ctx.restore();
+      }
+      ctx.restore();
+      cursorX += cw;
+    }
+    ctx.restore();
+  }
+
+  _spawnBehindUnitCallout(vis, text, style = "stun") {
+    if (!vis || !text) return;
+    // All non-DEATH-BLOW callouts use monumental printed bone/paper white!
+    const styles = {
+      block: {
+        topColor: "#ffffff",
+        midColor: "#f2ece2",
+        botColor: "#cfc6b8",
+        fontSize: 210,
+        tilt: -0.04,
+      },
+      riposte: {
+        topColor: "#ffffff",
+        midColor: "#f2ece2",
+        botColor: "#cfc6b8",
+        fontSize: 204,
+        tilt: 0.035,
+      },
+      stun: {
+        topColor: "#ffffff",
+        midColor: "#f2ece2",
+        botColor: "#cfc6b8",
+        fontSize: 222,
+        tilt: -0.035,
+      },
+      marked: {
+        topColor: "#ffffff",
+        midColor: "#f2ece2",
+        botColor: "#cfc6b8",
+        fontSize: 204,
+        tilt: -0.04,
+      },
+    };
+    const st = styles[style] || styles.stun;
+    for (let i = this.behindCallouts.length - 1; i >= 0; i--) {
+      if (this.behindCallouts[i].text === text && this.behindCallouts[i].age < 0.25) {
+        return;
+      }
+    }
+    this.behindCallouts.push({
+      uid: vis.uid,
+      text,
+      topColor: st.topColor,
+      midColor: st.midColor,
+      botColor: st.botColor,
+      fontSize: st.fontSize,
+      tilt: st.tilt,
+      age: 0,
+      life: 1.32,
+    });
+    if (this.behindCallouts.length > 6) {
+      this.behindCallouts.shift();
+    }
+  }
+
+  _drawBehindCallouts(ctx, isFrontLayer) {
+    const hasSpotlight = this.spotlightAlpha > 0.02 && this.spotlightUids.size > 0;
+    // Larger & positioned slightly lower behind the foreground heroes' torsos/shoulders
+    const cx = this.camX || STAGE_W * 0.5;
+    const cy = (this.camY || STAGE_H * 0.5) - 16;
+    for (let i = 0; i < this.behindCallouts.length; i++) {
+      const c = this.behindCallouts[i];
+      const inFront = hasSpotlight && (this.spotlightUids.has(c.uid) || this.closeupActive);
+      if (inFront !== isFrontLayer) continue;
+      const stampT = Math.min(1.0, c.age / 0.15);
+      const scale = stampT < 0.72
+        ? (1.56 - 0.62 * (stampT / 0.72))
+        : (0.94 + 0.06 * ((stampT - 0.72) / 0.28));
+      const dissolveStart = c.life * 0.56;
+      const dissolveT = c.age > dissolveStart
+        ? Math.min(1.0, (c.age - dissolveStart) / (c.life - dissolveStart))
+        : 0;
+      const alpha = Math.min(1.0, stampT * 1.45);
+      if (alpha <= 0.01 || dissolveT >= 0.99) continue;
+
+      ctx.save();
+      ctx.translate(cx, cy - Math.min(14, c.age * 10));
+      ctx.rotate(c.tilt);
+      ctx.scale(scale, scale);
+      ctx.globalAlpha = alpha;
+      this._drawPrintedTypography(ctx, c.text, {
+        fontSize: c.fontSize,
+        topColor: c.topColor,
+        midColor: c.midColor,
+        botColor: c.botColor,
+        grainAlpha: 0.44,
+        dissolve: dissolveT,
+      });
+      ctx.restore();
+    }
+  }
+
+  _classifySkillVfxTheme(skillDef, heroId = "") {
+    if (!skillDef) return { kind: "melee", color: "#c9beac", accent: "#a88352" };
+    const id = skillDef.id || skillDef.skill_id || "";
+    const h = heroId || skillDef.hero_id || "";
+    if (skillDef.is_transform || id === "transform") {
+      return { kind: "eldritch", color: "#9c2238", accent: "#5e9e42" };
+    }
+    if (skillDef.is_finale || id === "heroic_end" || id === "finish_him" || (skillDef.deathblow_bonus || 0) >= 25) {
+      return { kind: "finale", color: "#b82424", accent: "#d9aa58" };
+    }
+    if ((skillDef.heal_max || 0) > 0 || (skillDef.heal_pct || 0) > 0 || (skillDef.self_heal_max || 0) > 0
+        || (skillDef.self_heal_pct || 0) > 0 || skillDef.regen || (skillDef.stress_heal || 0) > 0
+        || (skillDef.party_stress_heal || 0) > 0 || h === "vestal") {
+      if (h === "occultist" || h === "flagellant") {
+        return { kind: "bleed", color: "#a81e26", accent: "#c96254" };
+      }
+      return { kind: "holy", color: "#d6b268", accent: "#efe0b6" };
+    }
+    if ((skillDef.guard_rounds || 0) > 0 || (skillDef.guard_me_rounds || 0) > 0
+        || (skillDef.aegis_blocks || 0) > 0 || (skillDef.riposte_rounds || 0) > 0
+        || id === "bolster" || id === "bulwark_of_faith" || id === "withstand" || id === "invigorating_vapours") {
+      return { kind: "guard", color: "#7f9eb4", accent: "#cbb078" };
+    }
+    if ((skillDef.stealth_rounds || 0) > 0 || (skillDef.target_stealth_rounds || 0) > 0 || id === "shadow_fade") {
+      return { kind: "stealth", color: "#4e5668", accent: "#8c96ad" };
+    }
+    if (skillDef.blight || h === "plague_doctor" || id === "vomit" || id === "adders_kiss" || id === "festering_vapours") {
+      return { kind: "blight", color: "#5d9e2e", accent: "#9bc452" };
+    }
+    if (skillDef.bleed || h === "flagellant" || id === "open_vein" || id === "if_it_bleeds" || id === "slice_off" || id === "harvest") {
+      return { kind: "bleed", color: "#9e1c22", accent: "#c44c46" };
+    }
+    if ((skillDef.stress_dmg || 0) >= 12 || skillDef.horror || h === "occultist" || id === "bellow" || id === "zealous_accusation" || id === "solo") {
+      return { kind: "eldritch", color: "#6c3e9e", accent: "#b04872" };
+    }
+    if ((skillDef.stun_chance || 0) > 0 || (skillDef.daze_chance || 0) > 0) {
+      return { kind: "stun", color: "#d4a63a", accent: "#c47424" };
+    }
+    if (skillDef.is_ranged || (skillDef.mark_rounds || 0) > 0 || h === "arbalest" || h === "musketeer") {
+      return { kind: "ranged", color: "#c27a36", accent: "#dfc186" };
+    }
+    return { kind: "melee", color: "#c9beac", accent: "#a88352" };
+  }
+
+  _spawnSkillOutroBurst(vis, opts = {}) {
+    if (!vis || !this.vfx.combatParticles) return;
+    const kind = opts.kind || "melee";
+    const color = opts.color || "#c9beac";
+    const accent = opts.accent || "#a88352";
+    const count = Math.min(10, opts.count ?? 8);
+    const cx = vis.x + (vis.lungeOffsetX || 0) * 0.2;
+    const cy = vis.y - 115 * HERO_SCALE * (vis.scaleMul || 1.0);
+    const sc = vis.scaleMul || 1.0;
+
+    // Brief hand-inked tapered brush-arc dissipation (no neon geometric circles)
+    if (opts.ring !== false) {
+      this.skillOutroFx.push({
+        shape: "ink_arc",
+        kind,
+        x: cx,
+        y: cy,
+        r: 42 * sc,
+        ang0: (vis.isEnemy ? Math.PI * 0.72 : -Math.PI * 0.35) + (Math.random() - 0.5) * 0.3,
+        sweep: (vis.isEnemy ? -1 : 1) * (0.95 + Math.random() * 0.45),
+        color,
+        accent,
+        age: 0,
+        life: 0.34,
+      });
+    }
+
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.55;
+      const spd = (24 + Math.random() * 68) * sc;
+      let vx = Math.cos(ang) * spd;
+      let vy = Math.sin(ang) * spd - 22;
+      let gravity = kind === "bleed" ? 210 : (kind === "holy" || kind === "blight" || kind === "stealth" ? -16 : 70);
+      const shape = (kind === "blight" || kind === "stealth") ? "ink_wisp" : "ink_fleck";
+      this.skillOutroFx.push({
+        shape,
+        kind,
+        x: cx + (Math.random() - 0.5) * 38 * sc,
+        y: cy + (Math.random() - 0.5) * 76 * sc,
+        vx,
+        vy,
+        gravity,
+        rot: Math.random() * Math.PI * 2,
+        size: (shape === "ink_wisp" ? 8 + Math.random() * 10 : 2.2 + Math.random() * 3.0) * sc,
+        color: i % 2 === 0 ? color : accent,
+        age: 0,
+        life: 0.36 + Math.random() * 0.28,
+      });
+    }
+    if (this.skillOutroFx.length > 140) {
+      this.skillOutroFx.splice(0, this.skillOutroFx.length - 140);
+    }
+  }
+
+  _spawnPostSkillOutro(cast) {
+    if (!cast || !this.vfx.combatParticles) return;
+    const theme = this._classifySkillVfxTheme(cast.skillDef, cast.heroId);
+    const actorVis = this.unitVisuals.get(cast.actorUid);
+    if (actorVis && actorVis.unit?.alive) {
+      this._spawnSkillOutroBurst(actorVis, {
+        kind: theme.kind,
+        color: theme.color,
+        accent: theme.accent,
+        ring: true,
+        count: 14,
+      });
+    }
+    if (Array.isArray(cast.targetUids)) {
+      for (const uid of cast.targetUids) {
+        if (uid === cast.actorUid) continue;
+        const tv = this.unitVisuals.get(uid);
+        if (tv && tv.unit?.alive && !tv.unit?.is_corpse) {
+          this._spawnSkillOutroBurst(tv, {
+            kind: theme.kind,
+            color: theme.color,
+            accent: theme.accent,
+            ring: false,
+            count: 7,
+          });
+        }
+      }
+    }
+  }
+
+  _updateSkillVfx(dt) {
+    // 1. Update active skill telegraph & outro particles
+    for (let i = this.skillOutroFx.length - 1; i >= 0; i--) {
+      const p = this.skillOutroFx[i];
+      p.age += dt;
+      if (p.age >= p.life) {
+        this.skillOutroFx.splice(i, 1);
+        continue;
+      }
+      if (p.shape !== "ring") {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += (p.gravity || 0) * dt;
+        p.vx *= Math.pow(0.28, dt);
+      }
+    }
+
+    // 2. While a skill is selected (armed), emit subtle hand-inked flecks/wisps around the hero
+    if (this.vfx.combatParticles && this.armedSkill?.skillDef && !this.closeupActive && this.selectedActorUid) {
+      const actorVis = this.unitVisuals.get(this.selectedActorUid);
+      if (actorVis && actorVis.unit?.alive && !actorVis.unit?.is_corpse) {
+        this._armedParticleTimer -= dt;
+        if (this._armedParticleTimer <= 0) {
+          this._armedParticleTimer = 0.13;
+          const theme = this._classifySkillVfxTheme(this.armedSkill.skillDef, actorVis.unit.hero_id);
+          const sc = actorVis.scaleMul || 1.0;
+          const cx = actorVis.x;
+          const baseY = actorVis.y - 22 * sc;
+          const kind = theme.kind;
+          const shape = (kind === "blight" || kind === "stealth") ? "ink_wisp" : "ink_fleck";
+          this.skillOutroFx.push({
+            shape,
+            kind,
+            x: cx + (Math.random() - 0.5) * 58 * sc,
+            y: baseY - Math.random() * 125 * HERO_SCALE * sc,
+            vx: (Math.random() - 0.5) * 18 * sc,
+            vy: kind === "bleed" ? (8 + Math.random() * 22) : (-18 - Math.random() * 34),
+            gravity: kind === "bleed" ? 95 : -10,
+            rot: Math.random() * Math.PI * 2,
+            size: (shape === "ink_wisp" ? 7 + Math.random() * 8 : 2.0 + Math.random() * 2.5) * sc,
+            color: Math.random() < 0.6 ? theme.color : theme.accent,
+            age: 0,
+            life: 0.42 + Math.random() * 0.28,
+          });
+          if (this.skillOutroFx.length > 140) {
+            this.skillOutroFx.shift();
+          }
+        }
+      }
+    }
+  }
+
+  _drawArmedSkillAura(ctx) {
+    if (!this.armedSkill?.skillDef || this.closeupActive || !this.selectedActorUid) return;
+    const vis = this.unitVisuals.get(this.selectedActorUid);
+    if (!vis || !vis.unit?.alive || vis.unit?.is_corpse) return;
+    const theme = this._classifySkillVfxTheme(this.armedSkill.skillDef, vis.unit.hero_id);
+    const t = this._frameNow * 0.001;
+    const breathe = 0.5 + 0.5 * Math.sin(t * 3.4);
+    const sc = vis.scaleMul || 1.0;
+    const cx = vis.x;
+    const footY = vis.y - 3;
+
+    ctx.save();
+    // 1. Grounded hand-inked charcoal & pigment brush ring beneath the hero's boots
+    ctx.save();
+    ctx.translate(cx, footY);
+    ctx.scale(1.0, 0.30);
+    const r = (46 + breathe * 6) * sc;
+    ctx.globalAlpha = 0.46 + breathe * 0.14;
+    ctx.strokeStyle = "#0a0505";
+    ctx.lineWidth = 7.5 * sc;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.52 + breathe * 0.18;
+    ctx.strokeStyle = theme.color;
+    ctx.lineWidth = 3.2 * sc;
+    ctx.setLineDash([26 * sc, 9 * sc, 14 * sc, 7 * sc]);
+    ctx.lineDashOffset = -t * 22;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // 2. Subtle flanking hand-inked brush wisps rising behind the hero's stance
+    ctx.lineCap = "round";
+    for (let s = -1; s <= 1; s += 2) {
+      const sway = Math.sin(t * 2.8 + s * 1.3) * 8 * sc;
+      const x0 = cx + s * 36 * sc;
+      const y0 = footY - 8 * sc;
+      const y1 = footY - (98 + breathe * 18) * HERO_SCALE * sc;
+      ctx.globalAlpha = 0.32 + breathe * 0.12;
+      ctx.strokeStyle = "#090404";
+      ctx.lineWidth = 5.0 * sc;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(x0 + s * 14 * sc + sway, (y0 + y1) * 0.5, x0 + sway * 0.6, y1);
+      ctx.stroke();
+
+      ctx.globalAlpha = 0.38 + breathe * 0.16;
+      ctx.strokeStyle = theme.color;
+      ctx.lineWidth = 2.1 * sc;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0 - 2 * sc);
+      ctx.quadraticCurveTo(x0 + s * 13 * sc + sway, (y0 + y1) * 0.5, x0 + sway * 0.6, y1 + 4 * sc);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  _drawSkillOutroFx(ctx) {
+    ctx.save();
+    for (let i = 0; i < this.skillOutroFx.length; i++) {
+      const p = this.skillOutroFx[i];
+      const u = Math.min(1, p.age / p.life);
+      const alpha = (1 - u) * (1 - u);
+      if (alpha <= 0.01) continue;
+      const pCol = this._forceWhiteParticles ? "#ffffff" : p.color;
+
+      if (p.shape === "ink_arc") {
+        const curR = p.r * (0.9 + u * 0.45);
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.lineCap = "round";
+        if (!this._forceWhiteParticles) {
+          ctx.globalAlpha = alpha * 0.62;
+          ctx.strokeStyle = "#080303";
+          ctx.lineWidth = Math.max(2.0, 7.5 * (1 - u));
+          ctx.beginPath();
+          ctx.arc(0, 0, curR, p.ang0, p.ang0 + p.sweep * (0.45 + u * 0.55));
+          ctx.stroke();
+        }
+        ctx.globalAlpha = alpha * 0.72;
+        ctx.strokeStyle = pCol;
+        ctx.lineWidth = Math.max(1.0, 3.6 * (1 - u));
+        ctx.beginPath();
+        ctx.arc(0, 0, curR, p.ang0 + 0.05 * Math.sign(p.sweep), p.ang0 + p.sweep * (0.45 + u * 0.55));
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      if (p.shape === "ink_wisp") {
+        const rr = p.size * (0.75 + u * 0.85);
+        ctx.globalAlpha = alpha * 0.34;
+        ctx.fillStyle = this._forceWhiteParticles ? "#ffffff" : "#120a0b";
+        ctx.beginPath();
+        ctx.arc(0, 0, rr * 1.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = alpha * 0.42;
+        ctx.fillStyle = pCol;
+        ctx.beginPath();
+        ctx.arc(-rr * 0.12, -rr * 0.12, rr * 0.78, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Hand-inked tapered woodcut fleck (dark ink border + muted pigment core)
+        ctx.rotate((p.rot || 0) + u * 1.2);
+        const w = p.size * 1.8;
+        const h = p.size * 0.68;
+        if (!this._forceWhiteParticles) {
+          ctx.globalAlpha = alpha * 0.78;
+          ctx.fillStyle = "#090404";
+          ctx.beginPath();
+          ctx.moveTo(w + 1.4, 0);
+          ctx.lineTo(0, h + 1.2);
+          ctx.lineTo(-w - 1.4, 0);
+          ctx.lineTo(0, -h - 1.2);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.fillStyle = pCol;
+        ctx.beginPath();
+        ctx.moveTo(w, 0);
+        ctx.lineTo(0, h);
+        ctx.lineTo(-w, 0);
+        ctx.lineTo(0, -h);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  _drawFinisherBannerBehindHeroes(ctx, banner) {
+    if (!banner || !banner.active) return;
+    const t = Math.min(1.0, banner.age / 0.24);
+    // Punchy woodcut stamp slam-in (1.62 -> 0.95 -> 1.0) — pure standalone typography, NO box or borders!
+    const easeOut = 1 - Math.pow(1 - t, 3);
+    const overshoot = t < 0.75 ? (1.62 - 0.67 * (t / 0.75)) : (0.95 + 0.05 * ((t - 0.75) / 0.25));
+    const alpha = Math.min(1.0, easeOut * 1.2);
+
+    const cx = this.camX || STAGE_W * 0.5;
+    const cy = (this.camY || STAGE_H * 0.5) - 14;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.025);
+    ctx.scale(overshoot, overshoot);
+    ctx.globalAlpha = alpha;
+    this._drawPrintedTypography(ctx, banner.text || "DEATH BLOW!", {
+      fontSize: 216,
+      topColor: "#f8ebd0",
+      midColor: "#d92f26",
+      botColor: "#69090d",
+      grainAlpha: 0.42,
+    });
+    ctx.restore();
+  }
+
+  _drawCombatParticles(ctx, layer = "front") {
+    const drawMistOnly = layer === "back";
     ctx.save();
     for (let i = 0; i < this.combatParticles.length; i++) {
       const p = this.combatParticles[i];
+      const isMist = p.bloodClass === "mist";
+      if (drawMistOnly ? !isMist : isMist) continue;
       const fadeStart = p.highlight ? 0.55 : 0.65;
       const fade = Math.max(0, 1 - Math.max(0, (p.age - p.life * fadeStart) / (p.life * (1 - fadeStart))));
       const a = p.alpha * fade;
@@ -3613,18 +4699,52 @@ export class ArenaRenderer {
         ctx.fill();
         ctx.restore();
       } else {
-        // Organic irregular hand-inked blood shards / splatters (never plain circles!)
+        const isWhiteImpact = this._forceWhiteParticles || p.whiteHot || (p.highlight && this.deathblowHighlightTimer > 0);
+        if (p.bloodClass === "mist") {
+          // 1. Large billowing aerosol blood-mist cloud ("大的血雾")
+          const u = Math.min(1, p.age / p.life);
+          const sz = p.r * (1.65 + u * 1.55);
+          const mIdx = (p.shape ?? 0) % 3;
+          const sprite = isWhiteImpact
+            ? this._bloodMistWhite[mIdx]
+            : this._bloodMistSprites[(p.tone ?? 0) % this._bloodMistSprites.length][mIdx];
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate((p.rot0 || 0) + (p.spin || 0) * p.age);
+          ctx.globalAlpha = a;
+          ctx.drawImage(sprite, -sz * 0.5, -sz * 0.5, sz, sz);
+          ctx.restore();
+          continue;
+        }
+        if (p.bloodClass === "speck") {
+          // 2. Tiny crisp high-speed spray-paint micro-particle ("小的血粒子")
+          const speed = Math.hypot(p.vx, p.vy);
+          const ang = Math.atan2(p.vy, p.vx);
+          const rx = p.r * Math.min(2.6, 1.0 + speed * 0.0024);
+          const ry = p.r * 0.82;
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(ang);
+          ctx.globalAlpha = a;
+          ctx.fillStyle = isWhiteImpact ? "#ffffff" : `rgb(${p.rgb || "132, 12, 16"})`;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          continue;
+        }
+        // 3. Cohesive heavy liquid blood teardrop ("血滴") or spray cluster
         const speed = Math.hypot(p.vx, p.vy);
         const onFloor = p.kind === "deathblow_blood" && p.gravity === 0;
-        const ang = onFloor ? (p.rot0 || 0) : (Math.atan2(p.vy, p.vx) + (p.rot0 || 0) * 0.4 + (p.spin || 0) * p.age * 0.18);
-        const stretch = onFloor ? 1.55 : Math.min(3.4, 1.05 + speed * 0.0046);
-        const ryScale = onFloor ? 0.42 : 0.84;
-        const isWhiteImpact = p.whiteHot || (p.highlight && this.deathblowHighlightTimer > 0);
-        const shapeIdx = (p.shape ?? 0) % 6;
-        const sprite = isWhiteImpact
-          ? this._bloodDropWhite[shapeIdx]
-          : this._bloodDropSets[p.tone ?? (p.highlight ? 2 : 0)][shapeIdx];
-        const drawW = p.r * stretch * 3.1;
+        const ang = onFloor ? (p.rot0 || 0) : (Math.atan2(p.vy, p.vx) + (p.rot0 || 0) * 0.35 + (p.spin || 0) * p.age * 0.14);
+        const stretch = onFloor ? 1.55 : Math.min(3.2, 1.15 + speed * 0.0042);
+        const ryScale = onFloor ? 0.42 : 0.86;
+        const useLiquid = p.bloodClass === "drop";
+        const shapeIdx = (p.shape ?? 0) % (useLiquid ? 3 : 6);
+        const sprite = useLiquid
+          ? (isWhiteImpact ? this._bloodLiquidWhite[shapeIdx] : this._bloodLiquidDrops[p.tone ?? (p.highlight ? 2 : 0)][shapeIdx])
+          : (isWhiteImpact ? this._bloodDropWhite[shapeIdx] : this._bloodDropSets[p.tone ?? (p.highlight ? 2 : 0)][shapeIdx]);
+        const drawW = p.r * stretch * (useLiquid ? 2.6 : 3.1);
         const drawH = p.r * ryScale * 2.9;
         ctx.save();
         ctx.translate(p.x, p.y);
@@ -4033,84 +5153,35 @@ export class ArenaRenderer {
   }
 
   _drawCorpseSwapSplats(ctx) {
+    if (!this._corpseSprayStamps || !this._corpseSprayStamps.length) return;
     ctx.save();
     for (let i = 0; i < this.corpseSwapSplats.length; i++) {
       const sp = this.corpseSwapSplats[i];
       const p = sp.age / sp.life;
-      if (sp.mode === "mist") {
-        // Large-area billowing crimson blood mist shrouding crit-obliterated heroes & cleared corpses
-        const alpha = p < 0.12
-          ? Math.min(1, p / 0.10)
-          : p < 0.38
-            ? 1.0
-            : Math.max(0, 1 - (p - 0.38) / 0.62);
-        if (alpha <= 0.01) continue;
-        const expand = (0.78 + Math.pow(p, 0.48) * 1.45) * sp.scale;
-        // 1) Wide overlapping billowing crimson vapor clouds (covers entire hero silhouette + surroundings)
-        const puffs = [
-          { ox: 0, oy: 0, r: 235, a: 0.90, driftY: -22 },
-          { ox: -105, oy: 24, r: 190, a: 0.78, driftY: -12 },
-          { ox: 108, oy: -18, r: 195, a: 0.78, driftY: -28 },
-          { ox: -42, oy: -92, r: 175, a: 0.74, driftY: -40 },
-          { ox: 48, oy: 82, r: 185, a: 0.76, driftY: 8 },
-          { ox: 0, oy: -48, r: 215, a: 0.72, driftY: -32 },
-        ];
-        for (let k = 0; k < puffs.length; k++) {
-          const pf = puffs[k];
-          const px = sp.x + pf.ox * expand;
-          const py = sp.y + pf.oy * expand + pf.driftY * p;
-          const pr = pf.r * expand;
-          const mg = ctx.createRadialGradient(px, py, pr * 0.12, px, py, pr);
-          mg.addColorStop(0, `rgba(116, 8, 14, ${(alpha * pf.a).toFixed(3)})`);
-          mg.addColorStop(0.52, `rgba(68, 4, 8, ${(alpha * pf.a * 0.78).toFixed(3)})`);
-          mg.addColorStop(1, "rgba(38, 2, 4, 0)");
-          ctx.fillStyle = mg;
-          ctx.beginPath();
-          ctx.arc(px, py, pr, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        // 2) Gritty irregular ink-splatter core layered inside the mist
-        const blobs = [
-          { ox: 0, oy: 0, s: 340, st: 0 },
-          { ox: -86, oy: 36, s: 265, st: 1 },
-          { ox: 92, oy: -28, s: 275, st: 2 },
-          { ox: -36, oy: -88, s: 250, st: 3 },
-          { ox: 44, oy: 84, s: 270, st: 0 },
-          { ox: -115, oy: -38, s: 220, st: 2 },
-          { ox: 112, oy: 48, s: 225, st: 1 },
-        ];
-        for (let b = 0; b < blobs.length; b++) {
-          const bl = blobs[b];
-          const img = this._bloodStamps[bl.st % this._bloodStamps.length];
-          const sz = bl.s * expand;
-          ctx.save();
-          ctx.translate(sp.x + bl.ox * expand, sp.y + bl.oy * expand + p * 26);
-          ctx.rotate(sp.angle + b * 0.95 + p * (b % 2 === 0 ? 0.18 : -0.18));
-          ctx.globalAlpha = alpha * (b === 0 ? 0.88 : 0.72);
-          ctx.drawImage(img, -sz * 0.5, -sz * 0.5, sz, sz);
-          ctx.restore();
-        }
-        continue;
-      }
-      // Rapidly expand opaque blood cloud over the unit (0..0.16), then spread wider & fade out smoothly (0.16..1.0)
-      const alpha = p < 0.16 ? Math.min(1, p / 0.08) : Math.max(0, 1 - (p - 0.16) / 0.84);
+      // Fast opaque snap-in (0..0.12) to conceal the swap/vanish, hold briefly (0.12..0.35), smooth fade-out
+      const alpha = p < 0.12
+        ? Math.min(1, p / 0.10)
+        : p < 0.35
+          ? 1.0
+          : Math.max(0, 1 - (p - 0.35) / 0.65);
       if (alpha <= 0.01) continue;
-      const expand = (0.62 + Math.pow(p, 0.55) * 1.35) * sp.scale;
-      const blobs = [
-        { ox: 0, oy: 0, s: 250, st: 0 },
-        { ox: -48, oy: 24, s: 195, st: 1 },
-        { ox: 52, oy: -18, s: 205, st: 2 },
-        { ox: -18, oy: -56, s: 185, st: 3 },
-        { ox: 26, oy: 54, s: 210, st: 0 },
+      const expand = (0.82 + Math.pow(p, 0.55) * 0.55) * (sp.scale || 1.0);
+      const st0 = sp.stamp ?? 0;
+      const stamps = this._corpseSprayStamps;
+      // 3 tightly clustered unified-hue spray stamps for solid occlusion with natural aerosol edges
+      const offsets = [
+        { ox: 0, oy: 0, s: 295, a: 1.0, r: 0 },
+        { ox: -34, oy: 28, s: 230, a: 0.85, r: 1.4 },
+        { ox: 36, oy: -26, s: 235, a: 0.85, r: 2.8 },
       ];
-      for (let b = 0; b < blobs.length; b++) {
-        const bl = blobs[b];
-        const img = this._bloodStamps[bl.st % this._bloodStamps.length];
-        const sz = bl.s * expand;
+      for (let k = 0; k < offsets.length; k++) {
+        const o = offsets[k];
+        const img = stamps[(st0 + k) % stamps.length];
+        const sz = o.s * expand;
         ctx.save();
-        ctx.translate(sp.x + bl.ox * expand, sp.y + bl.oy * expand + p * 32);
-        ctx.rotate(sp.angle + b * 1.15);
-        ctx.globalAlpha = alpha * (b === 0 ? 0.96 : 0.84);
+        ctx.translate(sp.x + o.ox * expand, sp.y + o.oy * expand + p * 18);
+        ctx.rotate((sp.angle || 0) + o.r);
+        ctx.globalAlpha = alpha * o.a;
         ctx.drawImage(img, -sz * 0.5, -sz * 0.5, sz, sz);
         ctx.restore();
       }
@@ -4120,7 +5191,6 @@ export class ArenaRenderer {
 
   _drawScreenBloodWipe(ctx, wipe) {
     const t = wipe.age / wipe.life;
-    // Fast crimson splatter snap-in (0..0.12), hold while hero->corpse swaps (0.12..0.34), slow drip fade-out (0.34..1.0)
     const alphaEnv = t < 0.12
       ? (t / 0.12)
       : t < 0.34
@@ -4129,12 +5199,11 @@ export class ArenaRenderer {
     if (alphaEnv <= 0.01) return;
     const dripT = Math.max(0, wipe.age - wipe.life * 0.18);
     ctx.save();
-    // Subtle dark crimson lens wash so the swap behind the blood is completely concealed
     ctx.fillStyle = `rgba(42, 3, 6, ${(alphaEnv * 0.68).toFixed(3)})`;
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
     for (let i = 0; i < wipe.splats.length; i++) {
       const s = wipe.splats[i];
-      const img = this._bloodStamps[s.stamp % this._bloodStamps.length];
+      const img = this._screenBloodStamps[s.stamp % this._screenBloodStamps.length];
       ctx.save();
       ctx.translate(s.x, s.y + dripT * s.dripSpeed);
       ctx.rotate(s.angle);
@@ -4349,10 +5418,16 @@ export class ArenaRenderer {
     if (vis.spine) {
       let colorFilter = null;
       let fallbackFilter = null;
+      const heavyCritWhite =
+        this.heavyCritImpactTimer > 0 && this.deathblowFreezeTimer <= 0 && this.deathblowHighlightTimer <= 0;
       const dbBlend = this.deathblowHighlightTimer > 0 ? Math.min(1.0, this.deathblowHighlightTimer / 0.72) : 0;
       const isDbVictim = dbBlend > 0.01 && u.uid === this.deathblowVictimUid;
       const isDbAttacker = dbBlend > 0.01 && u.uid === this.deathblowAttackerUid;
-      if (isDbVictim) {
+      if (heavyCritWhite) {
+        // Heavy CRIT (>30 DMG) 2-Tone Impact Frame: foreground heroes blaze PURE WHITE on pure black!
+        colorFilter = FILTER_DEATHBLOW_WHITE;
+        if (!vis.spine.batch?.ready) fallbackFilter = "brightness(5)";
+      } else if (isDbVictim) {
         // 3-Tone Deathblow: Struck victim is blazing PURE WHITE, smoothly fading back to normal!
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
