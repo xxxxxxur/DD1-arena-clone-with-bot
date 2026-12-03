@@ -13,6 +13,7 @@ local.properties
 # Runtime caches & generated match data
 .cache/
 replays/*.json
+player_vs_bot_replays/*.json
 tournaments/*.json
 
 # Logs & JVM crash dumps

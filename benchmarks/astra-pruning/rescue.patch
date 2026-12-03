@@ -1,0 +1,116 @@
+--- a/java/src/com/circus/bot/AstraBot.java
++++ b/java/src/com/circus/bot/AstraBot.java
+@@ -300,8 +300,54 @@
+ 
+     // Compare plausible replies from the side that actually moves next, including a
+     // free-action continuation. Probe dice are independent of the subsequent rollout.
++    private final StratifiedDice rescueDice = new StratifiedDice(2);
++
++    // Only vulnerable, exposed heroes in reach of an available damage skill.
++    private static boolean exposed(ArenaEngine sim, UnitState ally) {
++        if (!ally.alive || ally.isCorpse || !ally.atDeathsDoor || ally.hp > 0
++                || ally.aegisBlocks > 0 || ally.guardedByUid != null || ally.stealthRounds > 0) return false;
++        for (UnitState foe : sim.getSelectableActors(1 - ally.team)) {
++            if (foe.stunned) continue;
++            for (SkillDef skill : foe.equippedSkillDefs) {
++                if (skill != null && "enemy".equals(skill.targetTeam) && skill.dmgMod > -1
++                        && skill.canTargetRank(ally.rank) && sim.canUseSkill(foe, skill)) return true;
++            }
++        }
++        return false;
++    }
++
++    private static boolean rescues(ArenaEngine sim, Action a, UnitState ally) {
++        if (!"SKILL".equals(a.kind)) return false;
++        UnitState actor = sim.findUnit(a.actorUid);
++        SkillDef sk = actor.heroDef.getSkill(a.skillId);
++        if (actor == ally && (sk.selfHealMax > 0 || sk.selfHealPct > 0)) return true;
++        if (actor == ally && sk.guardMeRounds > 0 && ally.guardBlockedRounds == 0
++                && !a.targetUids.contains(ally.uid)) return true;
++        if (!a.targetUids.contains(ally.uid)) return false;
++        return sk.healMax > 0 || sk.healPct > 0
++                || (actor != ally && sk.guardRounds > 0 && ally.guardBlockedRounds == 0);
++    }
++
+     private Action chooseReply(ArenaEngine sim, int side, List<Action> legal, long stageEnd) {
+-        var moves = deepExtender.orderedCandidates(sim, side, REPLY_WIDTH, null, -1, legal);
++        UnitState endangered = null;
++        for (UnitState ally : sim.state.teams[side]) {
++            if (exposed(sim, ally) && legal.stream().anyMatch(a -> rescues(sim, a, ally))) {
++                endangered = ally;
++                break;
++            }
++        }
++        var moves = deepExtender.orderedCandidates(sim, side, endangered == null ? REPLY_WIDTH : legal.size(),
++                null, -1, legal);
++        if (endangered != null) {
++            var selected = new ArrayList<>(moves.subList(0, Math.min(REPLY_WIDTH, moves.size())));
++            boolean leadingRescue = rescues(sim, selected.get(0).action(), endangered);
++            for (var candidate : moves) {
++                if (rescues(sim, candidate.action(), endangered) == leadingRescue) continue;
++                if (!selected.contains(candidate)) selected.set(selected.size() - 1, candidate);
++                return chooseRescueReply(sim, side, selected, stageEnd, endangered);
++            }
++            moves = selected;
++        }
+         Action bestReply = moves.get(0).action();
+         double bestScore = Double.NEGATIVE_INFINITY;
+         long seed = mix(sim.state.turnCount * 73939L + sim.state.roundNum);
+@@ -324,6 +370,57 @@
+             }
+         }
+         return bestReply;
++    }
++
++    private Action chooseRescueReply(ArenaEngine sim, int side, List<CircusSearchBot.ScoredAction> moves,
++                                     long stageEnd, UnitState endangered) {
++        long seed = mix(sim.state.turnCount * 73939L + sim.state.roundNum);
++        rescueDice.prepare(2, mix(seed + 37781));
++        Action bestReply = null;
++        double bestScore = Double.NEGATIVE_INFINITY;
++        for (var move : moves) {
++            double total = .09 * 2 * move.score();
++            for (int i = 0; i < 2; i++) {
++                if (stageEnd != Long.MAX_VALUE && System.nanoTime() >= stageEnd) return null;
++                ArenaEngine next = sim.cloneForSearch(scratch);
++                next.rng.reseed(mix(seed + i));
++                rescueDice.reset();
++                rescueDice.sample = i;
++                next.chanceOracle = rescueDice;
++                next.stepLegalForSearch(move.action());
++                next.chanceOracle = null;
++                nodes++;
++                double immediate = utility(next, side);
++                if (!next.state.finished) {
++                    int turn = next.state.activeTeam;
++                    var legal = next.getLegalActions(turn);
++                    var answer = deepExtender.orderedCandidates(next, turn, 1, null, -1, legal).get(0).action();
++                    next.rng.reseed(mix(seed + 6181 + i));
++                    next.stepLegalForSearch(answer);
++                    nodes++;
++                }
++                total += .25 * immediate + .75 * utility(next, side);
++            }
++            if (total > bestScore) {
++                bestScore = total;
++                bestReply = move.action();
++            }
++        }
++        if (TRACK) {
++            triggered.increment();
++            if (!bestReply.equals(moves.get(0).action())) switched.increment();
++            if (rescues(sim, bestReply, endangered)) saved.increment();
++        }
++        return bestReply;
++    }
++
++    private static final boolean TRACK = Boolean.getBoolean("astra.rescueStats");
++    private static final java.util.concurrent.atomic.LongAdder triggered = new java.util.concurrent.atomic.LongAdder();
++    private static final java.util.concurrent.atomic.LongAdder switched = new java.util.concurrent.atomic.LongAdder();
++    private static final java.util.concurrent.atomic.LongAdder saved = new java.util.concurrent.atomic.LongAdder();
++    static {
++        if (TRACK) Runtime.getRuntime().addShutdownHook(new Thread(() ->
++                System.err.println("probes=" + triggered + " behindFirst=" + switched + " selectedRescue=" + saved)));
+     }
+ 
+     private double utility(ArenaEngine sim, int team) {

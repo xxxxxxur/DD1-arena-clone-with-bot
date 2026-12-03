@@ -1,0 +1,61 @@
+teams,seed,seat,turn,round,small,wide,prior_rank,rank1,rank3,rank7,rank14
+aggressive_mark/iron_hound,97311,1,1,1,t1_2:defender->[t1_1],t1_3:guard_dog->[t1_1],23,18,0,0,0
+aggressive_mark/iron_hound,97311,1,16,3,t1_3:hounds_harry->[t0_0/ t0_1/ t0_2/ t0_3],t1_3:hounds_harry->[t0_0/ t0_1/ t0_2/ t0_3],2,1,1,1,1
+beginner_stress,48120,0,1,1,t0_0:bulwark_of_faith->[t0_0],t0_2:vomit->[t1_1/ t1_2],7,8,8,0,0
+beginner_stress,48120,0,15,2,t0_2:transform->[t0_2],t0_2:transform->[t0_2],1,2,2,2,1
+beginner_stress,48120,0,25,4,t0_1:bellow->[t1_2/ t1_0/ t1_3/ t1_1],t0_1:bellow->[t1_2/ t1_0/ t1_3/ t1_1],2,4,2,2,1
+beginner_stress,48120,0,41,6,t0_2:PASS,t0_2:PASS,4,4,2,1,1
+bleed_blight_torture,48120,1,0,1,t1_2:MOVE(2),t1_2:MOVE(2),19,1,1,1,1
+bleed_blight_torture,48120,1,14,2,t1_0:hounds_harry->[t0_0/ t0_2/ t0_1/ t0_3],t1_0:guard_dog->[t1_1],3,4,4,4,0
+bleed_blight_torture,48120,1,28,4,t1_3:fortifying_vapours->[t1_2/ t1_0/ t1_1/ t1_3],t1_3:fortifying_vapours->[t1_2/ t1_0/ t1_1/ t1_3],5,4,3,2,1
+bleed_blight_torture,48120,1,42,6,t1_2:punish->[t0_2],t1_2:punish->[t0_0],7,7,7,0,0
+bleed_blight_torture,48120,1,57,8,t1_3:festering_vapours->[t0_2/ t0_0/ t0_1/ t0_3],t1_3:festering_vapours->[t0_2/ t0_0/ t0_1/ t0_3],1,2,1,1,1
+bleed_damage_hybrid,97311,1,1,1,t1_3:battle_ballad->[t1_0/ t1_1/ t1_2/ t1_3],t1_3:battle_ballad->[t1_0/ t1_1/ t1_2/ t1_3],13,1,1,1,1
+bleed_damage_hybrid,97311,1,17,3,t1_1:battle_heal->[t1_3],t1_1:battle_heal->[t1_2],4,2,2,1,2
+bleed_damage_hybrid,97311,1,32,5,t1_3:dirk_stab->[t0_0],t1_3:dirk_stab->[t0_0],1,1,1,2,1
+classic_bleed/iron_hound,48120,0,1,1,t0_2:battle_ballad->[t0_0/ t0_1/ t0_2/ t0_3],t0_2:battle_ballad->[t0_0/ t0_1/ t0_2/ t0_3],11,1,2,1,1
+classic_bleed/iron_hound,48120,0,15,2,t0_2:dirk_stab->[t1_0],t0_2:dirk_stab->[t1_0],1,3,3,1,1
+classic_bleed/iron_hound,48120,0,29,4,t0_3:gods_comfort->[t0_1/ t0_2/ t0_0/ t0_3],t0_3:gods_comfort->[t0_1/ t0_2/ t0_0/ t0_3],1,3,2,1,1
+classic_bleed/iron_hound,48120,0,43,6,t0_3:gods_comfort->[t0_1/ t0_0/ t0_3/ t0_2],t0_3:gods_comfort->[t0_1/ t0_0/ t0_3/ t0_2],1,1,1,1,1
+classic_bleed/iron_hound,48120,0,57,8,t0_0:guard_dog->[t0_3],t0_0:guard_dog->[t0_3],9,5,3,3,1
+damage_without_marks,97311,0,0,1,t0_0:point_blank_shot->[t1_0],t0_0:point_blank_shot->[t1_0],2,5,4,1,1
+damage_without_marks,97311,0,15,3,t0_0:take_aim->[t1_2],t0_1:pick->[t1_0],1,4,4,2,3
+damage_without_marks,97311,0,29,6,t0_1:pick->[t1_3],t0_1:pick->[t1_3],1,1,1,3,1
+damage_without_marks,97311,0,42,10,t0_1:pick->[t1_1],t0_1:pick->[t1_1],1,1,1,1,1
+direct_kill,48124,1,1,1,t1_1:take_aim->[t0_2],t1_1:take_aim->[t0_2],5,3,4,2,1
+direct_kill,48124,1,17,3,t1_0:pierce->[t0_2],t1_1:duelist_advance->[t0_0],4,1,2,4,0
+direct_kill,48124,1,32,5,t1_1:duelist_advance->[t0_2],t1_1:duelist_advance->[t0_2],3,1,1,1,1
+direct_kill,48124,1,49,8,t1_0:pierce->[t0_1],t1_0:serpents_sway->[t1_0],11,8,6,0,0
+heylow,48121,1,1,1,t1_1:come_hither->[t0_3],t1_1:come_hither->[t0_3],8,1,1,1,1
+heylow,48121,1,15,2,t1_3:MOVE(-2),t1_3:MOVE(-2),2,1,1,1,1
+heylow,48121,1,30,5,t1_2:harvest->[t0_1/ t0_3],t1_2:dirk_stab->[t0_3],2,4,5,4,0
+iron_wall,48120,0,1,1,t0_1:stunning_blow->[t1_1],t0_1:stunning_blow->[t1_1],4,2,1,1,1
+iron_wall,48120,0,17,3,t0_1:zealous_accusation->[t1_0/ t1_1],t0_2:retribution->[t1_1],14,12,0,0,0
+iron_wall,48120,0,31,4,t0_2:bellow->[t1_0/ t1_1/ t1_2/ t1_3],t0_2:defender->[t0_0],2,4,6,0,0
+iron_wall,48120,0,47,7,t0_0:punish->[t1_1],t0_1:battle_heal->[t0_3],11,3,2,3,2
+iron_wall,48120,0,63,9,t0_3:poison_dart->[t1_1],t0_3:poison_dart->[t1_1],3,3,2,1,1
+iron_wall,48120,0,83,13,t0_3:shadow_fade->[t0_3],t0_3:shadow_fade->[t0_3],7,4,2,1,1
+occult_markings/aggressive_mark,48120,0,1,1,t0_1:duelist_advance->[t1_2],t0_1:duelist_advance->[t1_1],2,10,6,0,0
+occult_markings/aggressive_mark,48120,0,15,2,t0_1:wicked_slice->[t1_1],t0_1:wicked_slice->[t1_1],1,2,1,1,1
+occult_markings/aggressive_mark,48120,0,29,5,t0_0:daemons_pull->[t1_3],t0_0:disruptive_curse->[t1_2],6,3,6,0,0
+occult_markings/aggressive_mark,48120,0,43,7,t0_2:lunge->[t1_2],t0_2:lunge->[t1_2],2,1,1,1,1
+occult_markings/aggressive_mark,48120,0,57,10,t0_0:wyrd_reconstruction->[t0_0],t0_0:wyrd_reconstruction->[t0_3],1,1,1,2,2
+shuffle_kill/double_shooter,97311,1,1,1,t1_2:sniper_shot->[t0_2],t1_2:sniper_shot->[t0_2],3,3,1,1,1
+shuffle_kill/double_shooter,97311,1,19,3,t1_1:harvest->[t0_3/ t0_1],t1_1:harvest->[t0_3/ t0_1],5,4,3,2,1
+shuffle_kill/double_shooter,97311,1,33,5,t1_3:patch_up->[t1_1],t1_3:patch_up->[t1_1],2,1,1,1,1
+shuffle_kill/double_shooter,97311,1,48,8,t1_1:dirk_stab->[t0_0],t1_1:dirk_stab->[t0_0],1,1,2,1,1
+shuffle_kill/double_shooter,97311,1,61,11,t1_3:patch_up->[t1_3],t1_3:patch_up->[t1_3],1,1,1,1,1
+stun_kill,48120,1,0,1,t1_2:come_hither->[t0_3],t1_2:come_hither->[t0_3],14,1,1,1,1
+stun_kill,48120,1,16,3,t1_3:battlefield_bandage->[t1_2],t1_3:battlefield_bandage->[t1_2],3,1,1,2,1
+stun_kill,48120,1,32,5,t1_2:finish_him->[t0_2],t1_2:finish_him->[t0_2],1,1,1,1,1
+stun_kill,48120,1,46,7,t1_0:manacles->[t0_0],t1_0:vomit->[t0_2/ t0_1],4,3,4,4,0
+the_wall/sheps_stress_1,97311,0,0,1,t0_3:dazzling_light->[t1_2],t0_0:intimidate->[t1_2],13,8,6,0,0
+the_wall/sheps_stress_1,97311,0,14,2,t0_2:defender->[t0_1],t0_2:defender->[t0_1],4,2,2,3,1
+the_wall/sheps_stress_1,97311,0,28,4,t0_2:command->[t0_0/ t0_2/ t0_3/ t0_1],t0_2:command->[t0_0/ t0_2/ t0_3/ t0_1],1,1,1,2,1
+the_wall/sheps_stress_1,97311,0,42,6,t0_2:defender->[t0_3],t0_2:defender->[t0_3],8,7,2,1,1
+the_wall/sheps_stress_1,97311,0,56,8,t0_1:battle_heal->[t0_3],t0_1:battle_heal->[t0_3],9,2,2,1,1
+zealous_rakeshot,97311,0,0,1,t0_0:bulwark_of_faith->[t0_0],t0_0:bulwark_of_faith->[t0_0],11,7,4,1,1
+zealous_rakeshot,97311,0,14,2,t0_1:absolution->[t0_1],t0_1:absolution->[t0_1],3,3,1,1,1
+zealous_rakeshot,97311,0,28,4,t0_2:grape_shot_blast->[t1_0/ t1_2/ t1_1],t0_2:grape_shot_blast->[t1_0/ t1_2/ t1_1],1,1,1,2,1
+zealous_rakeshot,97311,0,42,6,t0_1:transform->[t0_1],t0_1:transform->[t0_1],3,3,5,3,1
+zealous_rakeshot,97311,0,55,8,t0_0:battle_heal->[t0_2],t0_0:battle_heal->[t0_2],1,1,1,1,1

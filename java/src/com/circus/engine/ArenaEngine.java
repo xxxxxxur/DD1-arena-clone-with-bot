@@ -769,6 +769,19 @@ public final class ArenaEngine {
 
     // ------------------------------------------------------------------ Step Execution
     public List<CombatEvent> step(Action action) {
+        return step(action, true);
+    }
+
+    /**
+     * Apply an action obtained from getLegalActions on this position (or its identical
+     * parent) to a search clone. Turn-start effects can still interrupt a legal skill.
+     */
+    public void stepLegalForSearch(Action action) {
+        if (recordEvents) throw new IllegalStateException("A search clone is required");
+        step(action, false);
+    }
+
+    private List<CombatEvent> step(Action action, boolean validate) {
         if (state.finished) {
             throw new IllegalStateException("Cannot step a finished match.");
         }
@@ -795,15 +808,7 @@ public final class ArenaEngine {
             throw new IllegalArgumentException("Invalid actor_uid: " + action.actorUid);
         }
 
-        boolean selectable = false;
-        List<UnitState> selList = getSelectableActors(team);
-        for (int i = 0, n = selList.size(); i < n; i++) {
-            if (selList.get(i) == actor) {
-                selectable = true;
-                break;
-            }
-        }
-        if (!selectable) {
+        if (validate && !getSelectableActors(team).contains(actor)) {
             throw new IllegalArgumentException("Actor " + actor.uid + " is not selectable (already acted or Dazed while non-dazed allies exist).");
         }
 
@@ -812,19 +817,13 @@ public final class ArenaEngine {
         if ("SKILL".equals(action.kind)) {
             chosenHdef = actor.heroDef;
             chosenSdef = chosenHdef.getSkill(action.skillId);
-            if (chosenSdef == null || !actor.equippedSkills.contains(chosenSdef.id) || !canUseSkill(actor, chosenSdef)) {
-                throw new IllegalArgumentException("Illegal skill " + action.skillId + " for " + actor.uid);
-            }
-            List<List<String>> groups = getValidTargetGroups(actor, chosenSdef, 1 - team);
-            boolean match = false;
-            for (int i = 0, n = groups.size(); i < n; i++) {
-                if (groups.get(i).equals(action.targetUids)) {
-                    match = true;
-                    break;
+            if (validate) {
+                if (chosenSdef == null || !actor.equippedSkills.contains(chosenSdef.id) || !canUseSkill(actor, chosenSdef)) {
+                    throw new IllegalArgumentException("Illegal skill " + action.skillId + " for " + actor.uid);
                 }
-            }
-            if (!match) {
-                throw new IllegalArgumentException("Invalid targets for " + chosenSdef.id);
+                if (!getValidTargetGroups(actor, chosenSdef, 1 - team).contains(action.targetUids)) {
+                    throw new IllegalArgumentException("Invalid targets for " + chosenSdef.id);
+                }
             }
         }
 

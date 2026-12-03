@@ -62,6 +62,7 @@ public final class Config {
     public static final Path SPINE_CACHE_DIR = CACHE_DIR.resolve("spine");
     public static final Path AUDIO_CACHE_DIR = CACHE_DIR.resolve("audio");
     public static final Path REPLAY_DIR = PROJECT_ROOT.resolve("replays");
+    public static final Path PLAYER_VS_BOT_REPLAY_DIR = PROJECT_ROOT.resolve("player_vs_bot_replays");
     public static final Path TEAM_DIR = PROJECT_ROOT.resolve("team");
     public static final Path BOT_DIR = PROJECT_ROOT.resolve("bot");
     public static final Path TOURNAMENT_DIR = PROJECT_ROOT.resolve("tournaments");
