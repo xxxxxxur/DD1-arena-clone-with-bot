@@ -1,5 +1,6 @@
 package com.circus.server;
 
+import com.circus.Config;
 import com.circus.bot.Bot;
 import com.circus.bot.BotRegistry;
 import com.circus.championship.ChampionshipBot;
@@ -13,6 +14,13 @@ import com.circus.engine.Models.*;
 import com.circus.server.HttpWsServer.WsSession;
 import com.circus.util.Json;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.locks.ReentrantLock;
@@ -37,6 +45,7 @@ public final class RoomManager {
         public final String bot1Type;
         public final String bot0Preset;
         public final String bot1Preset;
+        public final boolean savePvbReplay;
         public volatile double botDelaySec = 1.65;
 
         public final TeamConfig[] teamConfigs = new TeamConfig[2];
@@ -56,9 +65,17 @@ public final class RoomManager {
         private volatile Thread bvbDraftThread = null;
         private volatile int matchEpoch = 0;
         public volatile Map<String, Object> lastSearchStats = null;
+        private long matchSeed = 0L;
+        private List<Map<String, Object>> replayFrames = null;
+        private int replayStepIdx = 0;
+        private boolean replaySaved = false;
+
+        private static final DateTimeFormatter REPLAY_TS_FMT =
+                DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").withZone(ZoneId.systemDefault());
 
         public Room(String roomId, String mode, boolean championship, String arenaTier,
-                    String bot0Type, String bot1Type, String bot0Preset, String bot1Preset) {
+                    String bot0Type, String bot1Type, String bot0Preset, String bot1Preset,
+                    boolean savePvbReplay) {
             this.roomId = roomId;
             this.mode = mode;
             this.championship = championship;
@@ -68,6 +85,7 @@ public final class RoomManager {
             this.bot1Type = bot1Type;
             this.bot0Preset = bot0Preset;
             this.bot1Preset = bot1Preset;
+            this.savePvbReplay = savePvbReplay;
             if (championship) {
                 this.phase = "DRAFT";
             }
@@ -85,6 +103,7 @@ public final class RoomManager {
             m.put("room_id", roomId);
             m.put("mode", mode);
             m.put("championship", championship);
+            m.put("save_pvb_replay", savePvbReplay);
             m.put("arena_tier", arenaTier);
             m.put("phase", phase);
             m.put("paused", paused);
@@ -315,6 +334,9 @@ public final class RoomManager {
                 Thread t = botLoopThread;
                 if (t != null && t.isAlive()) t.interrupt();
                 engine = null;
+                replayFrames = null;
+                replayStepIdx = 0;
+                replaySaved = false;
                 paused = false;
                 ready[0] = false;
                 ready[1] = false;
@@ -344,6 +366,7 @@ public final class RoomManager {
                 this.matchEpoch++;
                 List<Map<String, Object>> initEvs = new ArrayList<>();
                 for (CombatEvent e : engine.consumeInitEvents()) initEvs.add(e.toMap());
+                initReplayLocked(seed, initEvs);
                 broadcastCombatUpdate(initEvs);
                 scheduleBotTurnLocked();
             } finally {
@@ -422,10 +445,27 @@ public final class RoomManager {
                                 if (timeoutNote != null) enriched.put("timeout_note", timeoutNote);
                             }
                             this.lastSearchStats = enriched;
+                            System.out.printf(Locale.ROOT,
+                                    "[Room %s] [R%d T%d P%d] %s (%s) -> %s | depth=%s nodes=%s tt_hits=%s nps=%s score=%s elapsed=%sms%n",
+                                    roomId,
+                                    enriched.get("round"),
+                                    enriched.get("turn"),
+                                    curActive + 1,
+                                    enriched.getOrDefault("bot_name", bot.getName()),
+                                    enriched.getOrDefault("bot_class", ""),
+                                    action.skillId != null ? action.skillId + " " + action.targetUids : action.kind,
+                                    enriched.getOrDefault("depth", 0),
+                                    enriched.getOrDefault("nodes", 0),
+                                    enriched.getOrDefault("tt_hits", 0),
+                                    enriched.getOrDefault("nps", "-"),
+                                    enriched.getOrDefault("best_score", "-"),
+                                    enriched.getOrDefault("elapsed_ms", "-"));
                         } else {
                             this.lastSearchStats = null;
                         }
 
+                        int roundBefore = this.engine.state.roundNum;
+                        int turnBefore = this.engine.state.turnCount + 1;
                         List<CombatEvent> evs = this.engine.step(action);
                         List<Map<String, Object>> evMaps = new ArrayList<>(evs.size());
                         for (CombatEvent e : evs) evMaps.add(e.toMap());
@@ -435,6 +475,8 @@ public final class RoomManager {
                                     "data", Map.of("team", curActive, "actor_uid", action.actorUid != null ? action.actorUid : "", "note", timeoutNote != null ? timeoutNote : "超时跳过")
                             ));
                         }
+                        recordReplayFrameLocked(action.toMap(), evMaps, curActive, "bot",
+                                roundBefore, turnBefore, this.lastSearchStats);
                         if (this.engine.state.finished) {
                             onCombatFinishedLocked();
                             if (championship && "bot_vs_bot".equals(mode) && "GAME_OVER".equals(this.phase)) {
@@ -461,7 +503,132 @@ public final class RoomManager {
             }
         }
 
+        private void initReplayLocked(long seed, List<Map<String, Object>> initEvs) {
+            if (!"vs_bot".equals(mode) || !savePvbReplay || engine == null) {
+                replayFrames = null;
+                replayStepIdx = 0;
+                replaySaved = false;
+                return;
+            }
+            matchSeed = seed;
+            replayFrames = new ArrayList<>(64);
+            replayStepIdx = 0;
+            replaySaved = false;
+            Map<String, Object> f0 = new LinkedHashMap<>();
+            f0.put("step", 0);
+            f0.put("action", null);
+            f0.put("events", initEvs);
+            f0.put("obs0", engine.getObservation(0).toMap());
+            replayFrames.add(f0);
+        }
+
+        private void recordReplayFrameLocked(Map<String, Object> actionMap, List<Map<String, Object>> evMaps,
+                                             int actorSide, String actorType, int roundNum, int turnNum,
+                                             Map<String, Object> searchStats) {
+            if (replayFrames == null || engine == null) return;
+            replayStepIdx++;
+            Map<String, Object> fr = new LinkedHashMap<>();
+            fr.put("step", replayStepIdx);
+            fr.put("round", roundNum);
+            fr.put("turn", turnNum);
+            fr.put("actor_side", actorSide);
+            fr.put("actor_type", actorType);
+            fr.put("action", actionMap);
+            if (searchStats != null) {
+                fr.put("search_stats", new LinkedHashMap<>(searchStats));
+            }
+            fr.put("events", evMaps);
+            fr.put("obs0", engine.getObservation(0).toMap());
+            replayFrames.add(fr);
+        }
+
+        private Map<String, Object> buildReplayDebugSummary() {
+            int humanMoves = 0, botMoves = 0, botTimeouts = 0;
+            long totalNodes = 0L, totalTtHits = 0L;
+            double totalElapsedMs = 0.0, maxElapsedMs = 0.0;
+            for (Map<String, Object> fr : replayFrames) {
+                Object actorType = fr.get("actor_type");
+                if ("human".equals(actorType)) humanMoves++;
+                else if ("bot".equals(actorType)) botMoves++;
+                Object ssObj = fr.get("search_stats");
+                if (ssObj instanceof Map<?, ?> ss) {
+                    Object n = ss.get("nodes");
+                    if (n instanceof Number num) totalNodes += num.longValue();
+                    Object th = ss.get("tt_hits");
+                    if (th instanceof Number num) totalTtHits += num.longValue();
+                    Object em = ss.get("elapsed_ms");
+                    if (em instanceof Number num) {
+                        double v = num.doubleValue();
+                        totalElapsedMs += v;
+                        if (v > maxElapsedMs) maxElapsedMs = v;
+                    }
+                    if (Boolean.TRUE.equals(ss.get("timed_out"))) botTimeouts++;
+                }
+            }
+            Map<String, Object> summary = new LinkedHashMap<>();
+            summary.put("total_frames", replayFrames.size());
+            summary.put("human_moves", humanMoves);
+            summary.put("bot_moves", botMoves);
+            summary.put("bot_total_nodes", totalNodes);
+            summary.put("bot_total_tt_hits", totalTtHits);
+            summary.put("bot_avg_elapsed_ms", botMoves > 0 ? Math.round((totalElapsedMs / botMoves) * 10.0) / 10.0 : 0.0);
+            summary.put("bot_max_elapsed_ms", Math.round(maxElapsedMs * 10.0) / 10.0);
+            summary.put("bot_timeouts", botTimeouts);
+            return summary;
+        }
+
+        private void savePlayerVsBotReplayLocked() {
+            if (!"vs_bot".equals(mode) || !savePvbReplay || replaySaved || replayFrames == null || engine == null) return;
+            replaySaved = true;
+            try {
+                Files.createDirectories(Config.PLAYER_VS_BOT_REPLAY_DIR);
+                Map<String, Object> replayData = new LinkedHashMap<>();
+                replayData.put("seed", matchSeed);
+                replayData.put("mode", mode);
+                replayData.put("room_id", roomId);
+                replayData.put("bot0", playerNames[0]);
+                replayData.put("bot1", playerNames[1]);
+                replayData.put("bot1_type", bot1Type);
+                replayData.put("bot1_preset", bot1Preset);
+                replayData.put("team0", teamConfigs[0] != null ? teamConfigs[0].toMap() : null);
+                replayData.put("team1", teamConfigs[1] != null ? teamConfigs[1].toMap() : null);
+                replayData.put("winner", engine.state.winner);
+                replayData.put("win_reason", engine.state.winReason);
+                replayData.put("rounds", engine.state.roundNum);
+                replayData.put("championship", championship);
+                if (championship && draft != null) {
+                    replayData.put("series_game", draft.getSeriesGame());
+                }
+                replayData.put("saved_at", Instant.now().toString());
+                replayData.put("debug_summary", buildReplayDebugSummary());
+                replayData.put("frames", replayFrames);
+
+                String ts = REPLAY_TS_FMT.format(Instant.now());
+                String p0 = sanitizeFileToken(playerNames[0]);
+                String p1 = sanitizeFileToken(playerNames[1]);
+                String suffix = (championship && draft != null) ? "_g" + draft.getSeriesGame() : "";
+                String fname = String.format("pvb_%s_%s%s_%d_%s_vs_%s.json",
+                        ts, sanitizeFileToken(roomId), suffix, matchSeed, p0, p1);
+                Path outPath = Config.PLAYER_VS_BOT_REPLAY_DIR.resolve(fname);
+                Files.writeString(outPath, Json.stringify(replayData), StandardCharsets.UTF_8);
+                System.out.printf(Locale.ROOT,
+                        "[Room %s] Saved PvB replay -> %s (%d frames, rounds=%d, winner=%s, reason=%s)%n",
+                        roomId, outPath.toAbsolutePath(), replayFrames.size(),
+                        engine.state.roundNum, engine.state.winner, engine.state.winReason);
+            } catch (IOException e) {
+                System.err.println("[Room " + roomId + "] Failed to save PvB replay: " + e.getMessage());
+            }
+        }
+
+        private static String sanitizeFileToken(String s) {
+            if (s == null || s.isBlank()) return "unknown";
+            String cleaned = s.replaceAll("[^A-Za-z0-9._-]+", "_").replaceAll("^_+|_+$", "");
+            if (cleaned.isEmpty()) return "unknown";
+            return cleaned.length() > 40 ? cleaned.substring(0, 40) : cleaned;
+        }
+
         private void onCombatFinishedLocked() {
+            savePlayerVsBotReplayLocked();
             if (championship && draft != null && engine != null) {
                 int winner = engine.state.winner != null ? engine.state.winner : 0;
                 draft.recordGameResult(winner, engine.state.winReason, engine.state.roundNum);
@@ -484,21 +651,29 @@ public final class RoomManager {
                     engine.state.finished = true;
                     engine.state.winner = winner;
                     engine.state.winReason = "surrender";
-                    onCombatFinishedLocked();
                     List<Map<String, Object>> evs = List.of(
                             Map.of("type", "SURRENDER", "data", Map.of("team", seat, "winner", winner)),
                             Map.of("type", "MATCH_END", "data", Map.of("winner", winner, "reason", "surrender", "round", engine.state.roundNum))
                     );
+                    int roundNow = engine.state.roundNum;
+                    int turnNow = engine.state.turnCount + 1;
+                    recordReplayFrameLocked(Map.of("kind", "SURRENDER", "team", seat), evs,
+                            seat, "human", roundNow, turnNow, null);
+                    onCombatFinishedLocked();
                     broadcastCombatUpdate(evs);
                     return null;
                 }
 
                 List<Map<String, Object>> evMaps;
                 try {
+                    int roundBefore = engine.state.roundNum;
+                    int turnBefore = engine.state.turnCount + 1;
                     Action action = Action.fromMap(rawAction);
                     List<CombatEvent> evs = engine.step(action);
                     evMaps = new ArrayList<>(evs.size());
                     for (CombatEvent e : evs) evMaps.add(e.toMap());
+                    recordReplayFrameLocked(action.toMap(), evMaps,
+                            seat, "human", roundBefore, turnBefore, null);
                 } catch (Exception exc) {
                     return exc.getMessage() != null ? exc.getMessage() : exc.toString();
                 }
@@ -523,6 +698,9 @@ public final class RoomManager {
                 Thread dt = bvbDraftThread;
                 if (dt != null && dt.isAlive()) dt.interrupt();
                 engine = null;
+                replayFrames = null;
+                replayStepIdx = 0;
+                replaySaved = false;
                 paused = false;
 
                 if (championship && draft != null) {
@@ -584,11 +762,20 @@ public final class RoomManager {
                            String bot0Class, String bot1Class,
                            String budgetMode, Double bot0Budget, Double bot1Budget,
                            Integer bot0StepBudget, Integer bot1StepBudget) {
+        return createRoom(mode, championship, arenaTier, bot0Type, bot1Type, bot0Preset, bot1Preset,
+                bot0Class, bot1Class, budgetMode, bot0Budget, bot1Budget, bot0StepBudget, bot1StepBudget, false);
+    }
+
+    public Room createRoom(String mode, boolean championship, String arenaTier,
+                           String bot0Type, String bot1Type, String bot0Preset, String bot1Preset,
+                           String bot0Class, String bot1Class,
+                           String budgetMode, Double bot0Budget, Double bot1Budget,
+                           Integer bot0StepBudget, Integer bot1StepBudget, boolean savePvbReplay) {
         String rid = genRoomId();
         while (rooms.containsKey(rid)) rid = genRoomId();
 
         List<PresetDef> presets = GameData.get().getPresets();
-        Room room = new Room(rid, mode, championship, arenaTier, bot0Type, bot1Type, bot0Preset, bot1Preset);
+        Room room = new Room(rid, mode, championship, arenaTier, bot0Type, bot1Type, bot0Preset, bot1Preset, savePvbReplay);
         room.teamConfigs[0] = presets.get(0).team.copy();
         room.teamConfigs[1] = presets.get(1 % presets.size()).team.copy();
 

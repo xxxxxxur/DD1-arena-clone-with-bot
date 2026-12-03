@@ -1,0 +1,16 @@
+lineup,turn,continuation,original_won,alternative_won
+aggressive_mark/iron_hound,1,0,0,0
+aggressive_mark/iron_hound,1,1,1,0
+aggressive_mark/iron_hound,1,2,1,1
+aggressive_mark/iron_hound,1,3,0,1
+aggressive_mark/iron_hound,1,4,0,1
+direct_kill,17,0,0,0
+direct_kill,17,1,0,0
+direct_kill,17,2,0,0
+direct_kill,17,3,0,0
+direct_kill,17,4,1,0
+iron_wall,31,0,0,1
+iron_wall,31,1,0,1
+iron_wall,31,2,0,1
+iron_wall,31,3,1,0
+iron_wall,31,4,1,0

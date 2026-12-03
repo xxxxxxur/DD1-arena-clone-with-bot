@@ -831,6 +831,7 @@ function bindEvents() {
         bot1_budget: isStepMode ? null : parseOptionalTimeInput("vsbot-budget"),
         bot1_steps: isStepMode ? parseOptionalStepInput("vsbot-budget") : null,
         bot1_preset: null,
+        save_pvb_replay: Boolean($("vsbot-save-replay")?.checked),
       }),
     });
     const data = await res.json();
@@ -1086,6 +1087,7 @@ function bindEvents() {
   });
 
   $("btn-refresh-replays").addEventListener("click", refreshReplays);
+  $("btn-refresh-pvb-replays")?.addEventListener("click", refreshPvbReplays);
 
   // Team builder controls
   $("btn-open-p2").addEventListener("click", () => {
@@ -2457,14 +2459,15 @@ function showResultsModal(obs) {
 }
 
 // ------------------------------------------------------------------ Replay Player
-async function refreshReplays() {
-  const res = await fetch("/api/replays");
+async function renderReplayList(apiBase, listElId, emptyZh, emptyEn) {
+  const el = $(listElId);
+  if (!el) return;
+  const res = await fetch(apiBase);
   const data = await res.json();
-  const el = $("replay-list");
   el.innerHTML = "";
   if (!data.replays || !data.replays.length) {
     el.innerHTML = `<div style="font-size:12px;color:#887a68">${
-      appState.lang === "zh" ? "暂无录像，点击上方运行锦标赛生成！" : "No replays yet — run a tournament above!"
+      appState.lang === "zh" ? emptyZh : emptyEn
     }</div>`;
     return;
   }
@@ -2477,13 +2480,32 @@ async function refreshReplays() {
     btn.textContent = "▶ Watch";
     btn.addEventListener("click", async () => {
       closeAllBuildingModals();
-      const rr = await fetch(`/api/replays/${encodeURIComponent(r.filename)}`);
+      const rr = await fetch(`${apiBase}/${encodeURIComponent(r.filename)}`);
       const replay = await rr.json();
       playReplayObject(replay);
     });
     row.appendChild(btn);
     el.appendChild(row);
   }
+}
+
+async function refreshReplays() {
+  await renderReplayList(
+    "/api/replays",
+    "replay-list",
+    "暂无录像，点击上方运行锦标赛生成！",
+    "No replays yet — run a tournament above!"
+  );
+  await refreshPvbReplays();
+}
+
+async function refreshPvbReplays() {
+  await renderReplayList(
+    "/api/pvb-replays",
+    "pvb-replay-list",
+    "暂无玩家 vs Bot 录像，完成一局人机对战后将自动保存！",
+    "No Player vs Bot replays yet — finish a vs-Bot match to save one!"
+  );
 }
 
 async function playReplayObject(replay) {

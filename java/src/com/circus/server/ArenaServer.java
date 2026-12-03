@@ -275,6 +275,7 @@ public final class ArenaServer {
             } else {
                 budgetMode = "time";
             }
+            boolean savePvbReplay = Json.boolVal(body, "save_pvb_replay", false);
             Room room = RoomManager.INSTANCE.createRoom(
                     Json.str(body, "mode", "vs_bot"),
                     championship,
@@ -289,7 +290,8 @@ public final class ArenaServer {
                     bot0Budget != null ? bot0Budget : sharedBudget,
                     bot1Budget != null ? bot1Budget : sharedBudget,
                     bot0Steps != null ? bot0Steps : sharedSteps,
-                    bot1Steps != null ? bot1Steps : sharedSteps
+                    bot1Steps != null ? bot1Steps : sharedSteps,
+                    savePvbReplay
             );
             res.sendJson(200, Map.of("room_id", room.roomId, "room", room.seatStatus()));
             return;
@@ -307,18 +309,22 @@ public final class ArenaServer {
         }
 
         if ("/api/replays".equals(path)) {
-            handleListReplays(res);
+            handleListReplays(res, Config.REPLAY_DIR);
             return;
         }
 
         if (path.startsWith("/api/replays/")) {
-            String fname = Path.of(path.substring("/api/replays/".length())).getFileName().toString();
-            Path p = Config.REPLAY_DIR.resolve(fname);
-            if (!Files.isRegularFile(p)) {
-                res.sendJson(404, Map.of("error", "Replay not found"));
-            } else {
-                res.sendFile(p, "application/json; charset=utf-8", range, null);
-            }
+            serveReplayFile(res, range, Config.REPLAY_DIR, path.substring("/api/replays/".length()));
+            return;
+        }
+
+        if ("/api/pvb-replays".equals(path)) {
+            handleListReplays(res, Config.PLAYER_VS_BOT_REPLAY_DIR);
+            return;
+        }
+
+        if (path.startsWith("/api/pvb-replays/")) {
+            serveReplayFile(res, range, Config.PLAYER_VS_BOT_REPLAY_DIR, path.substring("/api/pvb-replays/".length()));
             return;
         }
 
@@ -530,10 +536,20 @@ public final class ArenaServer {
         res.sendText(404, "Not found", null);
     }
 
-    private void handleListReplays(HttpResponse res) throws IOException {
-        Files.createDirectories(Config.REPLAY_DIR);
+    private void serveReplayFile(HttpResponse res, String range, Path dir, String rawName) throws IOException {
+        String fname = Path.of(rawName).getFileName().toString();
+        Path p = dir.resolve(fname);
+        if (!Files.isRegularFile(p)) {
+            res.sendJson(404, Map.of("error", "Replay not found"));
+        } else {
+            res.sendFile(p, "application/json; charset=utf-8", range, null);
+        }
+    }
+
+    private void handleListReplays(HttpResponse res, Path dir) throws IOException {
+        Files.createDirectories(dir);
         List<Path> files;
-        try (Stream<Path> s = Files.list(Config.REPLAY_DIR)) {
+        try (Stream<Path> s = Files.list(dir)) {
             files = s.filter(p -> p.getFileName().toString().endsWith(".json"))
                     .sorted((a, b) -> {
                         try {

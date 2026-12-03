@@ -76,7 +76,8 @@ public final class TournamentPerformanceTest {
                     List<?> top = (List<?>) ordered.invoke(scorer, engine, team, 4, null, 0);
                     check(top.equals(all.subList(0, Math.min(4, all.size()))), "Top-K ordering changed");
                     Action fullChoice = scorer.chooseAction(full, engine);
-                    check(scorer.getLastDepthReached() == 2, "Fixed-depth search incomplete");
+                    int expectedDepth = full.legalActions.size() == 1 ? 0 : 2;
+                    check(scorer.getLastDepthReached() == expectedDepth, "Fixed-depth search incomplete");
                     check(fullChoice.equals(scorer.chooseAction(lean, engine)), "Lightweight search choice differs");
                 }
                 for (Action a : full.legalActions) {
@@ -89,7 +90,7 @@ public final class TournamentPerformanceTest {
                 ArenaEngine shared = engine.cloneForSearch(scratch);
                 ArenaEngine recorded = engine.cloneEngine();
                 silent.step(action);
-                shared.step(action);
+                shared.stepLegalForSearch(action);
                 var expectedEvents = recorded.step(action).stream().map(CombatEvent::toMap).toList();
                 check(before.equals(engine.getObservation(0).toMap()), "Clone mutated parent");
                 var events = engine.step(action).stream().map(CombatEvent::toMap).toList();

@@ -118,6 +118,7 @@ export function createChampionshipController(ctx) {
           arena_tier: $("arena-tier-select").value,
           bot1_type: botId,
           bot1_class: botId,
+          save_pvb_replay: Boolean($("champ-vsbot-save-replay")?.checked),
         }),
       });
       const data = await res.json();
