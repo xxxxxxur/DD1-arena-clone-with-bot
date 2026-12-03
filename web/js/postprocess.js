@@ -111,11 +111,10 @@ void main() {
     col += bloom * sprayMask * uBloomIntensity * (1.0 - col * (0.25 - uDeathblowMix * 0.20));
   }
 
-  // Deathblow 3-Tone Impact-Frame Polish: keep black attacker pure black, push white highlights pure white & reds vivid!
+  // Deathblow Black-and-Red Impact-Frame Polish: keep foreground black silhouettes pure black & push blood/FX reds vivid!
   if (uDeathblowMix > 0.005) {
-    float luma = dot(col, vec3(0.299, 0.587, 0.114));
-    float hi = smoothstep(0.62, 0.95, luma);
-    vec3 impact = col + vec3(0.28, 0.28, 0.30) * hi;
+    float redHi = smoothstep(0.32, 0.85, col.r - max(col.g, col.b) * 0.65);
+    vec3 impact = col + vec3(0.24, 0.01, 0.01) * redHi;
     col = mix(col, impact, uDeathblowMix);
   }
 

@@ -14,10 +14,20 @@ local.properties
 .cache/
 replays/*.json
 player_vs_bot_replays/*.json
+championship_replays/*.json
 tournaments/*.json
 
-# Logs & JVM crash dumps
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Logs, temp files & JVM crash dumps
 *.log
+*.tmp
+*.bak
 hs_err_pid*
 replay_pid*
 

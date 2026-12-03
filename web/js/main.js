@@ -1229,13 +1229,92 @@ function bindEvents() {
       renderArmedSkillTargetPreview(unit, e.clientX, e.clientY);
     }
   });
+  let holdState = null;
+  let suppressNextClick = false;
+  const cancelHold = () => {
+    if (holdState) {
+      if (holdState.rafId) cancelAnimationFrame(holdState.rafId);
+      holdState = null;
+    }
+    if (appState.renderer) appState.renderer.holdActivate = null;
+  };
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || appState.busyAnimating || !appState.obs || appState.obs.finished) return;
+    const obs = appState.obs;
+    if (!obs.is_my_turn || appState.seat < 0 || appState.isReplay || appState.armedSkillId) return;
+    const anyActivated = (obs.my_units || []).some((u) => u.turn_activated);
+    if (anyActivated) return;
+
+    const unit = appState.renderer.pickUnitAt(e.clientX, e.clientY);
+    if (!unit) return;
+    const myHero = (obs.my_units || []).find((u) => u.uid === unit.uid && u.alive && !u.is_corpse && u.selectable);
+    if (!myHero) return;
+
+    cancelHold();
+    const startTs = performance.now();
+    const holdUid = myHero.uid;
+    appState.selectedActorUid = holdUid;
+    appState.renderer.selectedActorUid = holdUid;
+    renderCombatHud();
+
+    const tickHold = () => {
+      if (!holdState || holdState.uid !== holdUid) return;
+      const elapsed = performance.now() - startTs;
+      const prog = Math.min(1, elapsed / 400);
+      appState.renderer.holdActivate = { uid: holdUid, progress: prog };
+      if (elapsed >= 400) {
+        cancelHold();
+        suppressNextClick = true;
+        appState.audio.playSkillTrigger();
+        sendAction({ kind: "BEGIN_TURN", actor_uid: holdUid });
+        return;
+      }
+      holdState.rafId = requestAnimationFrame(tickHold);
+    };
+    holdState = { uid: holdUid, rafId: requestAnimationFrame(tickHold) };
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (!holdState) return;
+    const unit = appState.renderer.pickUnitAt(e.clientX, e.clientY);
+    if (!unit || unit.uid !== holdState.uid) cancelHold();
+  });
+  canvas.addEventListener("pointerup", cancelHold);
+  canvas.addEventListener("pointercancel", cancelHold);
   canvas.addEventListener("mouseleave", () => {
+    cancelHold();
     appState.renderer.hoveredUid = null;
     appState.renderer.hoveredIcon = null;
     renderStageIconTooltip(null, 0, 0);
   });
 
+  window.addEventListener("keydown", (e) => {
+    const tag = e.target?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
+    if (!appState.obs || appState.obs.finished || appState.busyAnimating) return;
+    if (!appState.obs.is_my_turn || appState.seat < 0 || appState.isReplay) return;
+    if (e.key === "Escape" && appState.armedSkillId) {
+      appState.armedSkillId = null;
+      appState.renderer.armedSkill = null;
+      renderHeroPanel();
+      return;
+    }
+    if (e.key >= "1" && e.key <= "4") {
+      const idx = Number(e.key) - 1;
+      const btns = $("hud-skills")?.querySelectorAll(".skill-btn");
+      if (btns && btns[idx] && !btns[idx].disabled) {
+        e.preventDefault();
+        btns[idx].click();
+      }
+    }
+  });
+
   canvas.addEventListener("click", (e) => {
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      return;
+    }
     if (appState.busyAnimating || !appState.obs || appState.obs.finished) return;
     const unit = appState.renderer.pickUnitAt(e.clientX, e.clientY);
     if (!unit) return;
@@ -1778,8 +1857,11 @@ async function onCombatUpdate(obs, events) {
   }
   appState.busyAnimating = false;
 
+  const activatedHero = (obs.my_units || []).find((u) => u.turn_activated && u.alive && !u.is_corpse);
   const selectable = (obs.my_units || []).filter((u) => u.selectable && u.alive && !u.is_corpse);
-  if (selectable.length) {
+  if (activatedHero) {
+    appState.selectedActorUid = activatedHero.uid;
+  } else if (selectable.length) {
     if (!selectable.some((u) => u.uid === appState.selectedActorUid)) {
       appState.selectedActorUid = selectable[0].uid;
     }
@@ -2004,6 +2086,13 @@ function getDefaultHeroTooltipHtml(u, obs, canAct) {
       appState.lang === "zh" ? "已被晕眩 (Dazed)：必须等其他未晕眩队友行动后才能选择！" : "DAZED: Must wait until all non-dazed allies act first!"
     }</strong>`;
   }
+  if (obs.is_my_turn && u.selectable && !u.turn_activated && appState.seat >= 0 && !appState.isReplay) {
+    return `<strong style="color:#ffd25a">⏳ ${
+      appState.lang === "zh"
+        ? "长按舞台上的我方角色 0.4s 激活开始回合，随后可用 [1-4] 快捷键或点击技能释放。"
+        : "Hold a selectable hero for 0.4s to start their turn, then cast skills (hotkeys 1-4)."
+    }</strong>`;
+  }
   return "";
 }
 
@@ -2121,7 +2210,7 @@ function renderHeroPanel() {
   const u = obs.my_units.find((x) => x.uid === appState.selectedActorUid) || obs.my_units.find((x) => x.alive);
   if (!u) return;
 
-  const canAct = obs.is_my_turn && u.selectable && appState.seat >= 0 && !appState.isReplay;
+  const canAct = obs.is_my_turn && u.selectable && !!u.turn_activated && appState.seat >= 0 && !appState.isReplay;
   const restoreDefaultTooltip = () => setHudTooltip(getDefaultHeroTooltipHtml(u, obs, canAct));
 
   $("hud-hero-portrait").src = `/api/portrait/${u.hero_id}/${u.variant}`;
@@ -2160,9 +2249,11 @@ function renderHeroPanel() {
     });
   }
 
+  let skillIdx = 0;
   for (const sid of displaySkills) {
     const sdef = skillDef(u.hero_id, sid);
     if (!sdef) continue;
+    const hotkeyNum = ++skillIdx;
     const skillActions = actorLegal.filter((a) => a.kind === "SKILL" && a.skill_id === sid);
     const usable = canAct && skillActions.length > 0;
 
@@ -2178,6 +2269,7 @@ function renderHeroPanel() {
     btn.innerHTML = `
       <img class="skill-img" src="/api/skill_icon/${u.hero_id}/${sdef.icon}" />
       ${statusOverlay}
+      ${hotkeyNum <= 4 ? `<span class="skill-hotkey-badge">${hotkeyNum}</span>` : ""}
       ${sdef.max_uses > 0 ? `<span class="skill-uses-badge">${remUses}/${sdef.max_uses}</span>` : ""}
     `;
     btn.addEventListener("mouseenter", () => {
@@ -2343,6 +2435,15 @@ function appendEventsToLog(events, obs) {
     } else if (ev.type === "RESOLVE_CHECK") {
       cls += d.is_virtue ? " log-crit" : " log-death";
       line = `★ ${unitLabel(d.unit_uid, obs)} → ${appState.lang === "zh" ? d.name_zh : d.name_en}!`;
+    } else if (ev.type === "BARK") {
+      cls += d.is_afflicted ? " log-stress" : " log-crit";
+      const txt = appState.lang === "zh" ? (d.text_zh || d.text_en) : (d.text_en || d.text_zh);
+      line = `💬 ${unitLabel(d.unit_uid, obs)}: "${txt}"`;
+    } else if (ev.type === "AFFLICTION_ACT") {
+      cls += " log-death";
+      line = d.kind === "attack_ally"
+        ? `☠ ${unitLabel(d.actor_uid, obs)} 失控攻击队友 ${unitLabel(d.target_uid, obs)}!`
+        : `☠ ${unitLabel(d.actor_uid, obs)} 失控自残!`;
     } else if (ev.type === "HEART_ATTACK") {
       cls += " log-death";
       line = `☠ HEART ATTACK: ${unitLabel(d.unit_uid, obs)}!`;

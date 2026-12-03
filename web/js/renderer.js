@@ -42,8 +42,8 @@ const FILTER_SHOCKWAVE_CRIT = {
 };
 // 3-Tone Deathblow Impact-Frame Palette:
 // - Background & other characters: deep crimson RED
-// - Attacker: pure stark BLACK silhouette
-// - Victim, Attack/Hit FX & impact highlights: blazing pure WHITE; Deathblow mist stays crimson
+// - Foreground characters (attacker & victim): pure stark BLACK silhouettes
+// - Blood: vivid crimson RED; Attack/Hit FX & impact shockwaves: blazing pure WHITE
 const FILTER_DEATHBLOW_OTHER_RED = {
   matrix: new Float32Array([0.42, 0.03, 0.03, 0.28, 0.02, 0.02, 0.14, 0.01, 0.01]),
   offset: new Float32Array([0.16, 0.008, 0.010]),
@@ -156,6 +156,8 @@ export class ArenaRenderer {
     this._transformStartMs = 0;
     this.skillOutroFx = [];
     this.behindCallouts = [];
+    this.barkBubbles = [];
+    this.holdActivate = null;
     this._armedParticleTimer = 0;
     this._lastSkillDef = null;
     this.finisherBanner = null;
@@ -1399,6 +1401,8 @@ export class ArenaRenderer {
     this._transformStartMs = 0;
     this.skillOutroFx = [];
     this.behindCallouts = [];
+    this.barkBubbles = [];
+    this.holdActivate = null;
     this._armedParticleTimer = 0;
     this._lastSkillDef = null;
     this.finisherBanner = null;
@@ -1449,9 +1453,9 @@ export class ArenaRenderer {
     this._beginSkillCloseup(actorVis, targets, isAttack);
     const sName = this.lang === "zh" ? skillDef.name_zh : skillDef.name_en;
     const isTransform = !!(skillDef.is_transform || skillDef.id === "transform");
-    this.moveBanner = { text: sName, age: 0, life: isTransform ? 2.15 : 1.45 };
+    this.moveBanner = { text: sName, age: 0, life: isTransform ? 1.45 : 1.45 };
     if (actorVis) {
-      actorVis.overrideTimer = (isTransform ? 2.25 : 1.05) / this.playbackSpeed;
+      actorVis.overrideTimer = (isTransform ? 1.35 : 1.05) / this.playbackSpeed;
       actorVis.lungeOffsetX = actorVis.isEnemy ? -52 : 52;
       this._loadUnitAnim(actorVis, skillDef.anim || "combat", false);
       if (this.closeupEnabled) this.camTargetZoom = isTransform ? 1.32 : 1.25;
@@ -1460,10 +1464,10 @@ export class ArenaRenderer {
       }
       if (isTransform) {
         this._transformStartMs = performance.now();
-        // Delay chromatic aberration & shock impact until the actual morph frame (~0.78s into transform anim)
+        // Delay chromatic aberration & shock impact until the morph frame (~0.52s into shortened closeup)
         this._pendingTransformBurst = {
           uid: actorVis.uid,
-          timer: 0.78 / this.playbackSpeed,
+          timer: 0.52 / this.playbackSpeed,
           fired: false,
         };
       }
@@ -1492,6 +1496,8 @@ export class ArenaRenderer {
       "TURN_START",
       "SKILL_USE",
       "RIPOSTE",
+      "BARK",
+      "AFFLICTION_ACT",
       "PASS",
       "STUN_SKIP",
       "TRANSFORM",
@@ -1774,10 +1780,10 @@ export class ArenaRenderer {
                 this._spawnShockwaveGhost(av, tv, false);
               }
               if (d.dmg > 30) {
-                // Short high-contrast white-on-black impact frame + sharp radial chromatic aberration!
-                this.heavyCritImpactTimer = Math.max(this.heavyCritImpactTimer, 0.13);
-                this.hitStopTimer = Math.max(this.hitStopTimer, 0.105);
-                this._triggerCaSpike(0.135, 0.28);
+                // High-contrast black-and-red-on-white impact frame + radial chromatic aberration!
+                this.heavyCritImpactTimer = Math.max(this.heavyCritImpactTimer, 0.22);
+                this.hitStopTimer = Math.max(this.hitStopTimer, 0.15);
+                this._triggerCaSpike(0.145, 0.36);
               }
               if (this.closeupEnabled) {
                 // Iconic DD CRIT zoom punch!
@@ -2149,17 +2155,17 @@ export class ArenaRenderer {
         heroId: d.hero_id || actorVis?.unit?.hero_id || "",
       };
       const sName = this.lang === "zh" ? d.name_zh : d.name_en;
-      this.moveBanner = { text: sName, age: 0, life: isTransform ? 2.15 : 1.4 };
+      this.moveBanner = { text: sName, age: 0, life: isTransform ? 1.45 : 1.4 };
 
       if (ev._hasMove || d.self_move || d.push || d.pull) {
         this._triggerBgMotionBlur(0.62);
       }
       if (isTransform && !alreadyPreviewed) {
         this._transformStartMs = performance.now();
-        // Delay chromatic aberration & shock impact until the actual transformation moment in the animation
+        // Delay chromatic aberration & shock impact until the morph moment in the shortened closeup
         this._pendingTransformBurst = {
           uid: actorVis?.uid || d.actor_uid,
-          timer: 0.78 / this.playbackSpeed,
+          timer: 0.52 / this.playbackSpeed,
           fired: false,
         };
       }
@@ -2171,7 +2177,7 @@ export class ArenaRenderer {
       // ZERO pre-cast dead delay! Animation, FX, and Sound trigger instantaneously!
       if (actorVis && !alreadyPreviewed) {
         this.audio?.playHeroSkill(d.hero_id, d.sfx_hint, d.skill_id);
-        actorVis.overrideTimer = (isTransform ? 2.25 : 1.0) / this.playbackSpeed;
+        actorVis.overrideTimer = (isTransform ? 1.35 : 1.0) / this.playbackSpeed;
         actorVis.lungeOffsetX = actorVis.isEnemy ? -52 : 52;
         this._loadUnitAnim(actorVis, d.anim || "combat", false);
         if (this.closeupEnabled) this.camTargetZoom = isTransform ? 1.32 : 1.25;
@@ -2223,6 +2229,57 @@ export class ArenaRenderer {
         }
       }
       await wait(45);
+      return;
+    }
+
+    if (t === "BARK") {
+      const tv = this.unitVisuals.get(d.unit_uid);
+      const txt = this.lang === "zh" ? (d.text_zh || d.text_en) : (d.text_en || d.text_zh);
+      if (tv && txt) {
+        this._spawnBarkBubble(tv, txt, !!d.is_afflicted);
+        if (d.act_kind && d.act_kind !== "reactive_stress") {
+          await wait(320);
+        }
+      }
+      return;
+    }
+
+    if (t === "AFFLICTION_ACT") {
+      const av = this.unitVisuals.get(d.actor_uid);
+      const tv = this.unitVisuals.get(d.target_uid);
+      if (d.kind === "attack_ally" && av && tv) {
+        const allyAtkAnim = {
+          crusader: "attack_sword",
+          highwayman: "attack_slice",
+          man_at_arms: "attack_mace",
+          hellion: "attack_melee",
+          leper: "attack_chop",
+          flagellant: "attack_punish",
+          bounty_hunter: "attack_melee",
+          houndmaster: "attack_melee",
+          abomination: av.unit.is_beast ? "attack_rake" : "attack_melee",
+          grave_robber: "attack_lunge",
+          jester: "attack_slice",
+          occultist: "attack_stab",
+          plague_doctor: "attack_dagger",
+          vestal: "attack_mace",
+          arbalest: "attack_crossbow",
+          musketeer: "attack_pistol",
+          antiquarian: "attack_dagger",
+          shieldbreaker: "attack_pierce",
+        }[av.unit.hero_id] || "combat";
+        av.overrideTimer = 0.72 / this.playbackSpeed;
+        av.lungeOffsetX = (tv.x >= av.x ? 1 : -1) * 42;
+        this._loadUnitAnim(av, allyAtkAnim, false);
+        tv.overrideTimer = 0.68 / this.playbackSpeed;
+        this._loadUnitAnim(tv, "defend", false);
+        this.audio?.playHeroSkill(av.unit.hero_id, "", "affliction_ally");
+        await wait(140);
+      } else if (d.kind === "attack_self" && av) {
+        av.overrideTimer = 0.68 / this.playbackSpeed;
+        this._loadUnitAnim(av, "defend", false);
+        await wait(120);
+      }
       return;
     }
 
@@ -2324,20 +2381,23 @@ export class ArenaRenderer {
     if (t === "TRANSFORM") {
       const av = this.unitVisuals.get(d.actor_uid || d.unit_uid);
       if (av) {
-        av.overrideTimer = Math.max(av.overrideTimer || 0, 1.95 / this.playbackSpeed);
+        if (typeof d.is_beast === "boolean") {
+          av.unit.is_beast = d.is_beast;
+        }
+        av.overrideTimer = Math.max(av.overrideTimer || 0, 1.25 / this.playbackSpeed);
       }
       // If transform wasn't already scheduled by SKILL_USE/preview, schedule delayed climax burst
       if (!this._pendingTransformBurst) {
         this._transformStartMs = performance.now();
         this._pendingTransformBurst = {
           uid: av?.uid || d.actor_uid || d.unit_uid,
-          timer: 0.78 / this.playbackSpeed,
+          timer: 0.52 / this.playbackSpeed,
           fired: false,
         };
       }
-      // Hold the close-up long enough for the full slow transform animation to play out cleanly!
+      // Hold the close-up just long enough for the shortened transform climax, then transition cleanly to new form
       const elapsed = this._transformStartMs > 0 ? (performance.now() - this._transformStartMs) * this.playbackSpeed : 0;
-      const holdMs = Math.max(450, 1850 - elapsed);
+      const holdMs = Math.max(250, 1150 - elapsed);
       await wait(holdMs);
       return;
     }
@@ -2609,6 +2669,127 @@ export class ArenaRenderer {
     this.poptexts.push({ text, x, y, color, stroke, size, age: 0, life, iconKey });
   }
 
+  _spawnBarkBubble(vis, text, isAfflicted = true) {
+    if (!vis || !text) return;
+    // Replace any active bark on the same unit so they don't overlap
+    this.barkBubbles = this.barkBubbles.filter((b) => b.uid !== vis.uid);
+    this.barkBubbles.push({
+      uid: vis.uid,
+      text,
+      isAfflicted,
+      age: 0,
+      life: 2.35,
+    });
+  }
+
+  _drawBarkBubbles(ctx) {
+    for (let i = 0; i < this.barkBubbles.length; i++) {
+      const b = this.barkBubbles[i];
+      const vis = this.unitVisuals.get(b.uid);
+      if (!vis || !vis.unit.alive) continue;
+      const head = this._resolveUnitAnchor(vis, "fxhead");
+      const fadeIn = Math.min(1, b.age / 0.14);
+      const fadeOut = Math.max(0, 1 - Math.max(0, (b.age - b.life * 0.75) / (b.life * 0.25)));
+      const a = fadeIn * fadeOut;
+      if (a <= 0.01) continue;
+
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.font = `700 18px "Dunkel", "Cinzel", "Georgia", "Microsoft YaHei", serif`;
+      const maxW = 260;
+      const padX = 14;
+      const padY = 9;
+      const words = b.text.length > 26 && b.text.includes(" ") ? b.text.split(" ") : Array.from(b.text);
+      const lines = [];
+      let cur = "";
+      for (const w of words) {
+        const sep = b.text.includes(" ") ? (cur ? " " : "") : "";
+        const test = cur + sep + w;
+        if (ctx.measureText(test).width > maxW && cur) {
+          lines.push(cur);
+          cur = w;
+        } else {
+          cur = test;
+        }
+      }
+      if (cur) lines.push(cur);
+
+      let boxW = 0;
+      for (const ln of lines) boxW = Math.max(boxW, ctx.measureText(ln).width);
+      boxW = Math.max(96, boxW + padX * 2);
+      const lineH = 22;
+      const boxH = lines.length * lineH + padY * 2;
+      const bx = Math.max(24, Math.min(STAGE_W - boxW - 24, head.x - boxW * 0.5));
+      const by = Math.max(16, head.y - 68 - boxH - Math.min(10, b.age * 8));
+
+      // Gothic dark parchment speech box
+      ctx.fillStyle = b.isAfflicted ? "rgba(22, 6, 8, 0.92)" : "rgba(24, 20, 12, 0.92)";
+      ctx.strokeStyle = b.isAfflicted ? "#c9382e" : "#e5be5a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, boxW, boxH, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Speech pointer triangle
+      const tipX = Math.max(bx + 16, Math.min(bx + boxW - 16, head.x));
+      ctx.beginPath();
+      ctx.moveTo(tipX - 7, by + boxH);
+      ctx.lineTo(tipX, by + boxH + 9);
+      ctx.lineTo(tipX + 7, by + boxH);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = b.isAfflicted ? "#ffd6cf" : "#fff1c2";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (let li = 0; li < lines.length; li++) {
+        ctx.fillText(lines[li], bx + boxW * 0.5, by + padY + lineH * (li + 0.5));
+      }
+      ctx.restore();
+    }
+  }
+
+  _drawHoldActivateRing(ctx) {
+    const h = this.holdActivate;
+    if (!h || !h.uid) return;
+    const vis = this.unitVisuals.get(h.uid);
+    if (!vis || !vis.unit.alive || vis.unit.is_corpse) return;
+    const p = Math.max(0, Math.min(1, h.progress || 0));
+    const cx = vis.x + vis.lungeOffsetX;
+    const cy = vis.y - 115;
+    const r = 42;
+
+    ctx.save();
+    // Outer track
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(255, 224, 130, 0.25)";
+    ctx.lineWidth = 6;
+    ctx.stroke();
+
+    // Active 0.4s fill arc
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * p);
+    ctx.strokeStyle = p >= 0.98 ? "#ffffff" : "#ffd25a";
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.stroke();
+
+    // Label
+    ctx.font = `700 14px "Dunkel", "Cinzel", "Microsoft YaHei", serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffe9a6";
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.9)";
+    ctx.lineWidth = 4;
+    const lbl = this.lang === "zh" ? "激活回合" : "ACTIVATE";
+    ctx.strokeText(lbl, cx, cy);
+    ctx.fillText(lbl, cx, cy);
+    ctx.restore();
+  }
+
   _triggerShake(duration, mag) {
     this.shakeTime = Math.max(this.shakeTime, duration);
     this.shakeMag = Math.max(this.shakeMag, mag);
@@ -2758,6 +2939,10 @@ export class ArenaRenderer {
     }
     if (!this.finisherTableauFrozen) {
       this._updateSkillVfx(dt);
+    }
+    for (let i = this.barkBubbles.length - 1; i >= 0; i--) {
+      this.barkBubbles[i].age += dt;
+      if (this.barkBubbles[i].age >= this.barkBubbles[i].life) this.barkBubbles.splice(i, 1);
     }
 
     // Update Deathblow impact-frame & highlight envelope (even during hit-stop!)
@@ -3777,8 +3962,8 @@ export class ArenaRenderer {
     }
 
     if (heavyCritImpact) {
-      // Heavy CRIT (>30 DMG) 2-Tone Impact Frame: pure black backdrop, pure white foreground heroes/FX/particles!
-      ctx.fillStyle = "#000000";
+      // Heavy CRIT (>30 DMG) Impact Frame: deep crimson backdrop, pure black foreground heroes, white FX & red blood!
+      ctx.fillStyle = "#360508";
       ctx.fillRect(-400, -300, STAGE_W + 800, STAGE_H + 600);
       const impactUnits = frontUnits.length ? frontUnits : backUnits;
       for (let i = 0; i < impactUnits.length; i++) this._drawUnit(ctx, impactUnits[i], true);
@@ -3820,8 +4005,8 @@ export class ArenaRenderer {
       fx.spine.draw(ctx, pt.x, pt.y, pt.scale * (fx.scaleFactor || 1.0), pt.flipX, 1.0, fx.isStressFx ? null : fxFilter);
     }
 
-    // 4a-4c. Foreground FX & particles (pure white silhouette during heavy CRIT >30 impact frame, zero ctx.filter stall!)
-    this._forceWhiteParticles = heavyCritImpact;
+    // 4a-4c. Foreground FX & particles (keep blood/sparks vivid red during heavy CRIT impact frame & Deathblow)
+    this._forceWhiteParticles = false;
     if (this.blockShieldFx.length) {
       this._drawBlockShieldFx(ctx);
     }
@@ -3858,7 +4043,7 @@ export class ArenaRenderer {
       const a = Math.max(0, 1 - Math.max(0, (p.age - p.life * 0.65) / (p.life * 0.35)));
       ctx.save();
       ctx.globalAlpha = a;
-      ctx.font = `900 ${p.size}px "Cinzel", "Georgia", "Microsoft YaHei", serif`;
+      ctx.font = `900 ${p.size}px "Dunkel", "Cinzel", "Georgia", "Microsoft YaHei", serif`;
       const iconImg = p.iconKey ? this._imgReady(p.iconKey) : null;
       const textW = ctx.measureText(p.text).width;
       const iconW = iconImg ? Math.round(p.size * 0.92) : 0;
@@ -3885,6 +4070,14 @@ export class ArenaRenderer {
         ctx.fillText(p.text, startX + iconW + gap, p.y);
       }
       ctx.restore();
+    }
+
+    // 5b. Affliction / Virtue Bark Speech Bubbles & 0.4s Long-Press Activation Ring
+    if (this.barkBubbles.length) {
+      this._drawBarkBubbles(ctx);
+    }
+    if (this.holdActivate) {
+      this._drawHoldActivateRing(ctx);
     }
 
     ctx.restore(); // end camera transform
@@ -4218,7 +4411,7 @@ export class ArenaRenderer {
     ctx.save();
     // Exaggerated tall vertically stretched & aggressively slanted poster/woodcut transform
     ctx.transform(stretchX, -0.055, skewX, stretchY, 0, 0);
-    ctx.font = `900 ${fontSize}px "Impact", "Cinzel", "Arial Narrow", "Georgia", serif`;
+    ctx.font = `900 ${fontSize}px "Dunkel", "Impact", "Cinzel", "Arial Narrow", "Georgia", serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
@@ -4248,7 +4441,13 @@ export class ArenaRenderer {
       ctx.rotate(rot);
       ctx.scale(1.0, yScale);
 
-      // Stroke-free printed fill + woodcut/halftone ink grain inside the glyph
+      // Printed fill (+ optional crisp outer stroke) + woodcut/halftone ink grain inside the glyph
+      if (opts.strokeColor) {
+        ctx.lineJoin = "round";
+        ctx.lineWidth = opts.strokeWidth ?? 10;
+        ctx.strokeStyle = opts.strokeColor;
+        ctx.strokeText(ch, 0, 0);
+      }
       ctx.fillStyle = grad;
       ctx.fillText(ch, 0, 0);
       if (this._printGrainPattern) {
@@ -4266,33 +4465,33 @@ export class ArenaRenderer {
 
   _spawnBehindUnitCallout(vis, text, style = "stun") {
     if (!vis || !text) return;
-    // All non-DEATH-BLOW callouts use monumental printed bone/paper white!
+    // All non-DEATH-BLOW callouts use monumental printed black ink!
     const styles = {
       block: {
-        topColor: "#ffffff",
-        midColor: "#f2ece2",
-        botColor: "#cfc6b8",
+        topColor: "#141212",
+        midColor: "#080707",
+        botColor: "#000000",
         fontSize: 210,
         tilt: -0.04,
       },
       riposte: {
-        topColor: "#ffffff",
-        midColor: "#f2ece2",
-        botColor: "#cfc6b8",
+        topColor: "#141212",
+        midColor: "#080707",
+        botColor: "#000000",
         fontSize: 204,
         tilt: 0.035,
       },
       stun: {
-        topColor: "#ffffff",
-        midColor: "#f2ece2",
-        botColor: "#cfc6b8",
+        topColor: "#141212",
+        midColor: "#080707",
+        botColor: "#000000",
         fontSize: 222,
         tilt: -0.035,
       },
       marked: {
-        topColor: "#ffffff",
-        midColor: "#f2ece2",
-        botColor: "#cfc6b8",
+        topColor: "#141212",
+        midColor: "#080707",
+        botColor: "#000000",
         fontSize: 204,
         tilt: -0.04,
       },
@@ -4349,6 +4548,8 @@ export class ArenaRenderer {
         topColor: c.topColor,
         midColor: c.midColor,
         botColor: c.botColor,
+        strokeColor: "#ffffff",
+        strokeWidth: 10,
         grainAlpha: 0.44,
         dissolve: dissolveT,
       });
@@ -4736,7 +4937,7 @@ export class ArenaRenderer {
         ctx.fill();
         ctx.restore();
       } else {
-        const isWhiteImpact = this._forceWhiteParticles || p.whiteHot || (p.highlight && this.deathblowHighlightTimer > 0);
+        const isWhiteImpact = this._forceWhiteParticles || (p.whiteHot && this.deathblowHighlightTimer <= 0);
         if (isMist) {
           // 1. Large billowing aerosol blood-mist cloud ("大的血雾")
           const u = Math.min(1, p.age / p.life);
@@ -5458,20 +5659,11 @@ export class ArenaRenderer {
       const isDbVictim = dbBlend > 0.01 && !u.is_corpse && u.uid === this.deathblowVictimUid;
       const isDbAttacker = dbBlend > 0.01 && u.uid === this.deathblowAttackerUid;
       if (heavyCritWhite) {
-        // Heavy CRIT (>30 DMG) 2-Tone Impact Frame: foreground heroes blaze PURE WHITE on pure black!
-        colorFilter = FILTER_DEATHBLOW_WHITE;
-        if (!vis.spine.batch?.ready) fallbackFilter = "brightness(5)";
-      } else if (isDbVictim) {
-        // 3-Tone Deathblow: Struck victim is blazing PURE WHITE, smoothly fading back to normal!
-        ctx.save();
-        ctx.globalCompositeOperation = "lighter";
-        ctx.globalAlpha = Math.min(0.82, dbBlend * 0.78);
-        ctx.drawImage(this._spotlightRimCanvas, drawX - 260, drawY - 400, 520, 520);
-        ctx.restore();
-        colorFilter = this._lerpColorFilter(this._dbLerpFilter, FILTER_DEATHBLOW_WHITE, dbBlend);
-        if (!vis.spine.batch?.ready) fallbackFilter = `brightness(${(1 + 2.0 * dbBlend).toFixed(2)})`;
-      } else if (isDbAttacker) {
-        // 3-Tone Deathblow: Attacking character is stark PURE BLACK silhouette, smoothly fading back!
+        // Heavy CRIT (>30 DMG) Impact Frame: foreground heroes are pure stark BLACK on white backdrop!
+        colorFilter = FILTER_DEATHBLOW_ATTACKER;
+        if (!vis.spine.batch?.ready) fallbackFilter = "brightness(0)";
+      } else if (isDbVictim || isDbAttacker) {
+        // Deathblow: ALL foreground characters (attacker & victim) are pure stark BLACK silhouettes, smoothly fading back!
         colorFilter = this._lerpColorFilter(this._dbLerpFilter, FILTER_DEATHBLOW_ATTACKER, dbBlend);
         if (!vis.spine.batch?.ready) fallbackFilter = `brightness(${(1 - 0.95 * dbBlend).toFixed(2)})`;
       } else if (dbBlend > 0.01) {

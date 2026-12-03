@@ -34,6 +34,7 @@ public final class AstraBot extends AdaptiveStochasticBot {
     private final StratifiedDice dice = new StratifiedDice(32);
     private final StratifiedDice replyDice = new StratifiedDice(REPLY_SAMPLES);
     private int nodes, depth, cacheHits, legalCount;
+    private boolean nativeRoot;
     private long deadline;
     private double elapsedMs, score;
     private Action best;
@@ -52,10 +53,25 @@ public final class AstraBot extends AdaptiveStochasticBot {
     }
 
     private static final class TacticalPolicy extends CircusSearchBot {
+        private final AstraMoveFeatures features = new AstraMoveFeatures();
+        private boolean rollout;
         TacticalPolicy(BotContext ctx) { super(ctx); }
+
+        List<ScoredAction> rankRollout(ArenaEngine sim, int side, int width, List<Action> legal) {
+            rollout = true;
+            try { return orderedCandidates(sim, side, width, null, -1, legal); }
+            finally { rollout = false; }
+        }
 
         @Override protected double scoreActionEv(ArenaEngine e, Action a, int side, int threats,
                 double danger, boolean dd, boolean corpse) {
+            double v = tacticalScore(e, a, side, threats, danger, dd, corpse);
+            if (!rollout || "SURRENDER".equals(a.kind)) return v;
+            return features.rolloutScore(e, a, v);
+        }
+
+        private double tacticalScore(ArenaEngine e, Action a, int side, int threats,
+                                    double danger, boolean dd, boolean corpse) {
             double v = super.scoreActionEv(e, a, side, threats, danger, dd, corpse);
             if (!"SKILL".equals(a.kind)) return v;
             UnitState actor = e.findUnit(a.actorUid);
@@ -167,6 +183,7 @@ public final class AstraBot extends AdaptiveStochasticBot {
     }
 
     private void search(ArenaEngine engine, int team, List<Candidate> pool, long start) {
+        nativeRoot = hasAffliction(engine);
         boolean timed = getNodeBudget() == 0;
         int capacity = (timed ? Config.timeBudgetToSteps(timeBudgetSec) : getNodeBudget()) / stepCostPerNode();
         long salt = mix(engine.state.turnCount * 49999L + engine.state.roundNum * 719L);
@@ -288,17 +305,20 @@ public final class AstraBot extends AdaptiveStochasticBot {
                             long stageEnd, boolean probeReplies) {
         ArenaEngine sim = root.cloneForSearch(scratch);
         sim.rng.reseed(scenario);
-        sim.chanceOracle = dice;
+        sim.chanceOracle = nativeRoot ? null : dice;
         dice.reset();
         sim.stepLegalForSearch(candidate.action);
         sim.chanceOracle = null;
         nodes++;
         depth = Math.max(depth, 1);
 
-        Afterstate after = dice.trace == 0 ? null : candidate.outcomes.get(dice.trace);
+        // Native affliction draws are not represented in an oracle trace. Never
+        // reuse a reply or a value for a different forced skill, skip, or bark.
+        long trace = nativeRoot ? 0 : dice.trace;
+        Afterstate after = trace == 0 ? null : candidate.outcomes.get(trace);
         if (after == null) {
             after = new Afterstate(utility(sim, team));
-            if (dice.trace != 0) candidate.outcomes.put(dice.trace, after);
+            if (trace != 0) candidate.outcomes.put(trace, after);
         } else {
             assert after.value == utility(sim, team) : "Distinct afterstates shared a trace";
             cacheHits++;
@@ -321,9 +341,17 @@ public final class AstraBot extends AdaptiveStochasticBot {
                     action = chooseReply(sim, side, legal, stageEnd);
                     if (action == null) return 0;
                     after.reply = action;
-                } else action = deepExtender.orderedCandidates(sim, side, 1, null, -1, legal).get(0).action();
+                } else if (side != team && (scenario & 3) == 0) {
+                    // One quarter of the opposing continuations use the original tactical
+                    // policy, so a plan cannot rely entirely on the student's habits.
+                    action = deepExtender.orderedCandidates(sim, side, 1, null, -1, legal).get(0).action();
+                } else action = rolloutMoves(sim, side, 1, legal).get(0).action();
             }
-            sim.rng.reseed(mix(scenario + 0x9e3779b97f4a7c15L * ply));
+            // Pair future rolls by activation, not ply: a hero keeps their scenario
+            // when competing plans merely change who acts first in the round.
+            long activation = ((long)action.actorUid.hashCode() << 32) ^ (2L * sim.state.roundNum)
+                    ^ (sim.state.lockedActorUid == null ? 0L : 1L);
+            sim.rng.reseed(mix(scenario + mix(activation)));
             sim.stepLegalForSearch(action);
             nodes++;
             depth = Math.max(depth, ply + 1);
@@ -334,10 +362,11 @@ public final class AstraBot extends AdaptiveStochasticBot {
     // Compare plausible replies from the side that actually moves next, including a
     // free-action continuation. Probe dice are independent of the subsequent rollout.
     private Action chooseReply(ArenaEngine sim, int side, List<Action> legal, long stageEnd) {
-        var moves = deepExtender.orderedCandidates(sim, side, REPLY_WIDTH, null, -1, legal);
+        var moves = rolloutMoves(sim, side, REPLY_WIDTH, legal);
         Action bestReply = moves.get(0).action();
         double bestScore = Double.NEGATIVE_INFINITY;
         long seed = mix(sim.state.turnCount * 73939L + sim.state.roundNum);
+        boolean nativeReply = hasAffliction(sim);
         for (var move : moves) {
             double total = .09 * REPLY_SAMPLES * move.score();
             for (int i = 0; i < REPLY_SAMPLES; i++) {
@@ -346,7 +375,7 @@ public final class AstraBot extends AdaptiveStochasticBot {
                 next.rng.reseed(mix(seed + i));
                 replyDice.reset();
                 replyDice.sample = i;
-                next.chanceOracle = replyDice;
+                next.chanceOracle = nativeReply ? null : replyDice;
                 next.stepLegalForSearch(move.action());
                 total += utility(next, side);
                 nodes++;
@@ -357,6 +386,17 @@ public final class AstraBot extends AdaptiveStochasticBot {
             }
         }
         return bestReply;
+    }
+
+    List<CircusSearchBot.ScoredAction> rolloutMoves(ArenaEngine sim, int side, int width, List<Action> legal) {
+        return deepExtender instanceof TacticalPolicy p ? p.rankRollout(sim, side, width, legal)
+                : deepExtender.orderedCandidates(sim, side, width, null, -1, legal);
+    }
+
+    private static boolean hasAffliction(ArenaEngine e) {
+        for (var team : e.state.teams) for (var u : team)
+            if (u.alive && !u.isCorpse && u.isAfflicted) return true;
+        return false;
     }
 
     private double utility(ArenaEngine sim, int team) {

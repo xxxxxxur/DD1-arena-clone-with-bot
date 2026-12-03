@@ -827,7 +827,11 @@ public final class ArenaEngine {
             }
         }
 
+        boolean isBeginTurn = "BEGIN_TURN".equals(action.kind);
         boolean isFreeActionContinuation = state.lockedActorUid != null && state.lockedActorUid.equals(actor.uid);
+        if (isBeginTurn && isFreeActionContinuation) {
+            throw new IllegalArgumentException("Turn is already activated for " + actor.uid);
+        }
         if (isFreeActionContinuation) {
             state.lockedActorUid = null;
         } else {
@@ -837,7 +841,7 @@ public final class ArenaEngine {
                 events.add(new CombatEvent("TURN_START", mapOf("actor_uid", actor.uid, "team", team, "round", state.roundNum)));
             }
 
-            // 1. Start-of-turn DoTs, Regen, Horror, Trait barks
+            // 1. Start-of-turn DoTs, Regen, Horror
             processTurnStartEffects(actor, events);
             if (!actor.alive) {
                 finishTurnAndAdvance(actor, events);
@@ -853,11 +857,31 @@ public final class ArenaEngine {
                 actor.stunned = false;
                 breakGuardBy(actor, events);
                 // Official DD Stun Recovery: +50% Stun Resist for 2 full rounds AFTER recovery turn
-                actor.buffs.add(new ActiveBuff(StatKey.STUN_RES, 0, "stun_res", 50.0, 2, "stun_recovery", false, true));
+                actor.buffs.add(new ActiveBuff(StatKey.STUN_RES, 0, "stun_recovery_res", 50.0, 2, "stun_recovery", false, true));
                 if (events != null) {
                     events.add(new CombatEvent("STUN_SKIP", mapOf("actor_uid", actor.uid)));
                 }
                 finishTurnAndAdvance(actor, events);
+                if (events != null) {
+                    eventsHistory.addAll(events);
+                    return events;
+                }
+                return Collections.emptyList();
+            }
+
+            // 2b. Affliction / Virtue turn-start trait barks & act-out behaviors
+            boolean consumedByAffliction = processTurnStartTraitAndAffliction(actor, events);
+            if (!actor.alive || consumedByAffliction) {
+                finishTurnAndAdvance(actor, events);
+                if (events != null) {
+                    eventsHistory.addAll(events);
+                    return events;
+                }
+                return Collections.emptyList();
+            }
+
+            if (isBeginTurn) {
+                state.lockedActorUid = actor.uid;
                 if (events != null) {
                     eventsHistory.addAll(events);
                     return events;
@@ -953,41 +977,391 @@ public final class ArenaEngine {
         }
 
         if (!actor.alive) return;
+    }
 
-        if (actor.traitId != null) {
-            TraitDef tdef = GameData.get().traits.get(actor.traitId);
-            if (tdef != null) {
-                if (tdef.turnHealSelf > 0) {
-                    applyHeal(actor, tdef.turnHealSelf, events, tdef.id, null);
+    private boolean processTurnStartTraitAndAffliction(UnitState actor, List<CombatEvent> events) {
+        if (actor.traitId == null) return false;
+        TraitDef tdef = GameData.get().traits.get(actor.traitId);
+        if (tdef == null) return false;
+
+        if (tdef.turnHealSelf > 0) {
+            applyHeal(actor, tdef.turnHealSelf, events, tdef.id, null);
+        }
+
+        // Virtues (or ChanceOracle search mode): keep original trait bark behavior
+        if (!actor.isAfflicted || chanceOracle != null) {
+            if (tdef.turnStressSelf != 0 && rollPct(45.0, ChanceOracle.EventKind.TRAIT_BARK_STRESS)) {
+                emitTraitBark(actor, tdef, "stress", events);
+                applyStress(actor, tdef.turnStressSelf, events, tdef.id);
+            }
+            if (tdef.turnStressAllies != 0 && rollPct(45.0, ChanceOracle.EventKind.TRAIT_BARK_STRESS)) {
+                emitTraitBark(actor, tdef, "stress", events);
+                applyAfflictionGroupStress(actor, tdef.turnStressAllies, tdef.id, events);
+            }
+            return false;
+        }
+
+        // Exact Darkest Dungeon Affliction Turn-Start Act-Out Table:
+        // [groupStress, moveBack1, moveForward1, moveRandom1, skipTurn, randomSkill, attackAlly, attackSelf, markSelf2]
+        double[] probs = switch (tdef.id) {
+            case "fearful"     -> new double[]{10.5, 10.5,  0.0,  0.0, 10.5,  0.0,  0.0,  0.0,  0.0};
+            case "paranoid"    -> new double[]{ 9.4,  9.4,  0.0,  0.0,  0.0,  9.4,  3.1,  0.0,  0.0};
+            case "selfish"     -> new double[]{ 8.3,  0.0,  0.0,  8.3,  8.3,  8.3,  0.0,  0.0,  0.0};
+            case "masochistic" -> new double[]{ 8.3,  0.0,  8.3,  0.0,  0.0,  0.0,  0.0,  8.3,  8.3};
+            case "abusive"     -> new double[]{23.5,  0.0,  0.0,  0.0,  0.0,  0.0,  5.8,  0.0,  0.0};
+            case "hopeless"    -> new double[]{ 5.0,  0.0,  0.0, 10.0,  5.0,  5.0,  0.0,  5.0,  5.0};
+            case "irrational"  -> new double[]{ 5.2,  0.0,  0.0,  5.2,  5.2,  5.2,  1.7,  5.2,  5.2};
+            case "refracted"   -> new double[]{ 7.3,  0.0,  0.0,  7.3,  7.3,  0.0,  2.4,  0.0,  7.3};
+            case "rapturous"   -> new double[]{ 8.3,  0.0,  8.3,  0.0,  0.0,  8.3,  8.3,  8.3,  0.0};
+            default            -> new double[]{10.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0};
+        };
+
+        double roll = rng.nextDouble() * 100.0;
+        double acc = 0.0;
+        int chosen = -1;
+        for (int idx = 0; idx < probs.length; idx++) {
+            acc += probs[idx];
+            if (roll < acc) {
+                chosen = idx;
+                break;
+            }
+        }
+        if (chosen < 0) return false;
+
+        switch (chosen) {
+            case 0 -> { // Group Stress
+                emitTraitBark(actor, tdef, "group_stress", events);
+                int amt = tdef.turnStressAllies > 0 ? tdef.turnStressAllies : 5;
+                applyAfflictionGroupStress(actor, amt, tdef.id, events);
+                if (tdef.turnStressSelf > 0) applyStress(actor, tdef.turnStressSelf, events, tdef.id);
+                return false;
+            }
+            case 1 -> { // Move Back 1
+                emitTraitBark(actor, tdef, "move", events);
+                shiftUnitRank(actor, -1, events, false);
+                return false;
+            }
+            case 2 -> { // Move Forward 1
+                emitTraitBark(actor, tdef, "move", events);
+                shiftUnitRank(actor, 1, events, false);
+                return false;
+            }
+            case 3 -> { // Move Forward 1 or Back 1
+                emitTraitBark(actor, tdef, "move", events);
+                int dir = (rng.nextInt(2) == 0) ? 1 : -1;
+                int before = actor.rank;
+                shiftUnitRank(actor, dir, events, false);
+                if (actor.rank == before) shiftUnitRank(actor, -dir, events, false);
+                return false;
+            }
+            case 4 -> { // Skip Turn
+                emitTraitBark(actor, tdef, "skip_turn", events);
+                if (events != null) {
+                    events.add(new CombatEvent("PASS", mapOf("actor_uid", actor.uid, "reason", "affliction")));
                 }
-                if (tdef.turnStressSelf != 0 && rollPct(45.0, ChanceOracle.EventKind.TRAIT_BARK_STRESS)) {
-                    int bIdx = (chanceOracle == null && tdef.barksEn.length > 0) ? rng.nextInt(tdef.barksEn.length) : 0;
-                    if (events != null) {
-                        events.add(new CombatEvent("BARK", mapOf(
-                                "unit_uid", actor.uid, "trait", tdef.id,
-                                "text_en", tdef.barksEn.length > 0 ? tdef.barksEn[bIdx] : "",
-                                "text_zh", tdef.barksZh.length > 0 ? tdef.barksZh[bIdx] : ""
-                        )));
-                    }
-                    applyStress(actor, tdef.turnStressSelf, events, tdef.id);
+                return true;
+            }
+            case 5 -> { // Force Random Skill
+                List<Action> skillActs = new ArrayList<>();
+                for (Action a : getLegalActions(actor.team)) {
+                    if ("SKILL".equals(a.kind) && a.actorUid.equals(actor.uid)) skillActs.add(a);
                 }
-                if (tdef.turnStressAllies != 0 && rollPct(45.0, ChanceOracle.EventKind.TRAIT_BARK_STRESS)) {
-                    int bIdx = (chanceOracle == null && tdef.barksEn.length > 0) ? rng.nextInt(tdef.barksEn.length) : 0;
+                if (skillActs.isEmpty()) {
+                    emitTraitBark(actor, tdef, "skip_turn", events);
                     if (events != null) {
-                        events.add(new CombatEvent("BARK", mapOf(
-                                "unit_uid", actor.uid, "trait", tdef.id,
-                                "text_en", tdef.barksEn.length > 0 ? tdef.barksEn[bIdx] : "",
-                                "text_zh", tdef.barksZh.length > 0 ? tdef.barksZh[bIdx] : ""
-                        )));
+                        events.add(new CombatEvent("PASS", mapOf("actor_uid", actor.uid, "reason", "affliction")));
                     }
-                    for (UnitState ally : livingHeroes(actor.team)) {
-                        if (ally != actor) {
-                            if (tdef.turnStressAllies > 0) {
-                                applyStress(ally, tdef.turnStressAllies, events, tdef.id);
-                            } else {
-                                healStress(ally, -tdef.turnStressAllies, events, tdef.id);
-                            }
-                        }
+                    return true;
+                }
+                emitTraitBark(actor, tdef, "random_skill", events);
+                Action pick = skillActs.get(rng.nextInt(skillActs.size()));
+                SkillDef sd = actor.heroDef.getSkill(pick.skillId);
+                if (sd != null) {
+                    executeSkill(actor, actor.heroDef, sd, pick.targetUids, events);
+                }
+                return true;
+            }
+            case 6 -> { // Attack Ally (Table 2)
+                List<UnitState> allies = new ArrayList<>();
+                for (UnitState u : livingHeroes(actor.team)) {
+                    if (u != actor) allies.add(u);
+                }
+                if (allies.isEmpty()) {
+                    emitTraitBark(actor, tdef, "group_stress", events);
+                    if (tdef.turnStressSelf > 0) applyStress(actor, tdef.turnStressSelf, events, tdef.id);
+                    return false;
+                }
+                UnitState ally = allies.get(rng.nextInt(allies.size()));
+                emitTraitBark(actor, tdef, "attack_ally", events);
+                executeAfflictionAttackAlly(actor, ally, tdef, events);
+                return false;
+            }
+            case 7 -> { // Attack Self
+                emitTraitBark(actor, tdef, "attack_self", events);
+                executeAfflictionAttackSelf(actor, tdef, events);
+                return false;
+            }
+            case 8 -> { // Mark Self (2 rounds)
+                emitTraitBark(actor, tdef, "mark_self", events);
+                actor.markedRounds = Math.max(actor.markedRounds, 2);
+                actor.freshStatusMask |= UnitState.FRESH_MARK;
+                if (events != null) {
+                    events.add(new CombatEvent("STATUS_APPLIED", mapOf("unit_uid", actor.uid, "status", "mark", "rounds", 2)));
+                }
+                return false;
+            }
+            default -> {
+                return false;
+            }
+        }
+    }
+
+    private void emitTraitBark(UnitState actor, TraitDef tdef, String actKind, List<CombatEvent> events) {
+        if (events == null) return;
+        int bIdx = (chanceOracle == null && tdef.barksEn.length > 0) ? rng.nextInt(tdef.barksEn.length) : 0;
+        events.add(new CombatEvent("BARK", mapOf(
+                "unit_uid", actor.uid,
+                "trait", tdef.id,
+                "act_kind", actKind,
+                "is_afflicted", actor.isAfflicted,
+                "text_en", tdef.barksEn.length > 0 ? tdef.barksEn[bIdx] : "",
+                "text_zh", tdef.barksZh.length > 0 ? tdef.barksZh[bIdx] : ""
+        )));
+    }
+
+    private void applyAfflictionGroupStress(UnitState source, int amount, String srcId, List<CombatEvent> events) {
+        for (UnitState ally : livingHeroes(source.team)) {
+            if (ally != source) {
+                if (amount > 0) {
+                    applyStress(ally, amount, events, srcId);
+                } else if (amount < 0) {
+                    healStress(ally, -amount, events, srcId);
+                }
+            }
+        }
+    }
+
+    private void executeAfflictionAttackSelf(UnitState actor, TraitDef tdef, List<CombatEvent> events) {
+        if (events != null) {
+            events.add(new CombatEvent("AFFLICTION_ACT", mapOf(
+                    "kind", "attack_self", "actor_uid", actor.uid, "target_uid", actor.uid, "hero_id", actor.heroId
+            )));
+        }
+        int dmg = Math.max(1, pyRound(actor.maxHp * 0.10));
+        applyAfflictionFriendlyDamage(actor, actor, dmg, "affliction_self", events);
+    }
+
+    private void executeAfflictionAttackAlly(UnitState actor, UnitState ally, TraitDef tdef, List<CombatEvent> events) {
+        if (events != null) {
+            events.add(new CombatEvent("AFFLICTION_ACT", mapOf(
+                    "kind", "attack_ally", "actor_uid", actor.uid, "target_uid", ally.uid, "hero_id", actor.heroId
+            )));
+        }
+        double pct = switch (actor.heroId) {
+            case "antiquarian" -> 0.05;
+            case "highwayman" -> 0.20;
+            case "flagellant" -> 0.25;
+            case "leper" -> 0.33;
+            case "abomination", "houndmaster", "hellion", "shieldbreaker", "arbalest" -> 0.15;
+            default -> 0.10;
+        };
+        int dmg = Math.max(1, pyRound(ally.maxHp * pct));
+        applyAfflictionFriendlyDamage(actor, ally, dmg, "affliction_ally", events);
+        if (!ally.alive || ally.isCorpse) return;
+
+        // Special effects from Table 2 (Refracted overrides with 5 Horror for 3 rounds)
+        if ("refracted".equals(tdef.id)) {
+            ally.dots.add(new ActiveDot(Models.DOT_HORROR, 5, 3, "affliction_ally"));
+            if (events != null) {
+                events.add(new CombatEvent("DOT_APPLIED", mapOf("unit_uid", ally.uid, "kind", "horror", "amount", 5, "rounds", 3)));
+            }
+            return;
+        }
+
+        EffectiveStats tstats = computeEffectiveStats(ally, null, "", scratchStatsB);
+        switch (actor.heroId) {
+            case "antiquarian" -> {
+                if (rollPct(120.0 - tstats.values[StatKey.DEBUFF_RES], ChanceOracle.EventKind.DEBUFF)) {
+                    // Butcher's Circus has no SPD stat; map -4 SPD debuff to -4 DODGE for 3 rounds
+                    ally.buffs.add(new ActiveBuff(StatKey.DODGE, 0, "dodge", -4.0, 3, "affliction_ally", true, false));
+                    if (events != null) events.add(new CombatEvent("STATUS_APPLIED", mapOf("unit_uid", ally.uid, "status", "debuff", "rounds", 3)));
+                }
+            }
+            case "jester" -> applyStress(ally, 15, events, "affliction_ally");
+            case "crusader", "man_at_arms" -> {
+                if (!ally.stunned && rollPct(120.0 - tstats.values[StatKey.STUN_RES], ChanceOracle.EventKind.STUN)) {
+                    ally.stunned = true;
+                    breakGuardBy(ally, events);
+                    if (events != null) events.add(new CombatEvent("STATUS_APPLIED", mapOf("unit_uid", ally.uid, "status", "stun", "rounds", 1)));
+                }
+            }
+            case "vestal" -> {
+                if (rollPct(120.0 - tstats.values[StatKey.DEBUFF_RES], ChanceOracle.EventKind.DEBUFF)) {
+                    ally.buffs.add(new ActiveBuff(StatKey.ACC, 0, "acc", -10.0, 3, "affliction_ally", true, false));
+                    if (events != null) events.add(new CombatEvent("STATUS_APPLIED", mapOf("unit_uid", ally.uid, "status", "debuff", "rounds", 3)));
+                }
+            }
+            case "occultist" -> {
+                if (rollPct(120.0 - tstats.values[StatKey.DEBUFF_RES], ChanceOracle.EventKind.DEBUFF)) {
+                    ally.buffs.add(new ActiveBuff(StatKey.DODGE, 0, "dodge", -10.0, 3, "affliction_ally", true, false));
+                    if (events != null) events.add(new CombatEvent("STATUS_APPLIED", mapOf("unit_uid", ally.uid, "status", "debuff", "rounds", 3)));
+                }
+            }
+            case "grave_robber" -> {
+                if (rollPct(120.0 - tstats.values[StatKey.BLIGHT_RES], ChanceOracle.EventKind.BLIGHT)) {
+                    ally.dots.add(new ActiveDot(Models.DOT_BLIGHT, 2, 3, "affliction_ally"));
+                    if (events != null) events.add(new CombatEvent("DOT_APPLIED", mapOf("unit_uid", ally.uid, "kind", "blight", "amount", 2, "rounds", 3)));
+                }
+            }
+            case "plague_doctor" -> {
+                if (rollPct(120.0 - tstats.values[StatKey.BLIGHT_RES], ChanceOracle.EventKind.BLIGHT)) {
+                    ally.dots.add(new ActiveDot(Models.DOT_BLIGHT, 4, 3, "affliction_ally"));
+                    if (events != null) events.add(new CombatEvent("DOT_APPLIED", mapOf("unit_uid", ally.uid, "kind", "blight", "amount", 4, "rounds", 3)));
+                }
+            }
+            case "abomination" -> {
+                if (rollPct(120.0 - tstats.values[StatKey.BLIGHT_RES], ChanceOracle.EventKind.BLIGHT)) {
+                    ally.dots.add(new ActiveDot(Models.DOT_BLIGHT, 3, 3, "affliction_ally"));
+                    if (events != null) events.add(new CombatEvent("DOT_APPLIED", mapOf("unit_uid", ally.uid, "kind", "blight", "amount", 3, "rounds", 3)));
+                }
+            }
+            case "houndmaster" -> {
+                if (rollPct(120.0 - tstats.values[StatKey.BLEED_RES], ChanceOracle.EventKind.BLEED)) {
+                    ally.dots.add(new ActiveDot(Models.DOT_BLEED, 2, 3, "affliction_ally"));
+                    if (events != null) events.add(new CombatEvent("DOT_APPLIED", mapOf("unit_uid", ally.uid, "kind", "bleed", "amount", 2, "rounds", 3)));
+                }
+            }
+            case "hellion" -> {
+                if (rollPct(120.0 - tstats.values[StatKey.BLEED_RES], ChanceOracle.EventKind.BLEED)) {
+                    ally.dots.add(new ActiveDot(Models.DOT_BLEED, 3, 3, "affliction_ally"));
+                    if (events != null) events.add(new CombatEvent("DOT_APPLIED", mapOf("unit_uid", ally.uid, "kind", "bleed", "amount", 3, "rounds", 3)));
+                }
+            }
+            case "shieldbreaker" -> {
+                if (rollPct(120.0 - tstats.values[StatKey.DEBUFF_RES], ChanceOracle.EventKind.DEBUFF)) {
+                    // Butcher's Circus has no SPD stat; map -7 SPD debuff to -7 DODGE for 3 rounds
+                    ally.buffs.add(new ActiveBuff(StatKey.DODGE, 0, "dodge", -7.0, 3, "affliction_ally", true, false));
+                    if (events != null) events.add(new CombatEvent("STATUS_APPLIED", mapOf("unit_uid", ally.uid, "status", "debuff", "rounds", 3)));
+                }
+            }
+            case "bounty_hunter", "musketeer", "arbalest" -> {
+                ally.markedRounds = Math.max(ally.markedRounds, 3);
+                if (events != null) events.add(new CombatEvent("STATUS_APPLIED", mapOf("unit_uid", ally.uid, "status", "mark", "rounds", 3)));
+            }
+            default -> {}
+        }
+    }
+
+    private void applyAfflictionFriendlyDamage(UnitState actor, UnitState target, int dmg, String cause, List<CombatEvent> events) {
+        if (target.hp > 0) {
+            int applied = Math.min(target.hp, dmg);
+            target.hp -= applied;
+            if (events != null) {
+                Map<String, Object> hm = new LinkedHashMap<>();
+                hm.put("actor_uid", actor.uid);
+                hm.put("target_uid", target.uid);
+                hm.put("hero_id", actor.heroId);
+                hm.put("skill_id", cause);
+                hm.put("dmg", applied);
+                hm.put("crit", false);
+                hm.put("hp", target.hp);
+                events.add(new CombatEvent("HIT", hm));
+            }
+            if (target.hp == 0 && !target.atDeathsDoor) {
+                target.atDeathsDoor = true;
+                if (events != null) events.add(new CombatEvent("DEATHS_DOOR", mapOf("unit_uid", target.uid)));
+            }
+        } else if (target.atDeathsDoor) {
+            if (events != null) {
+                Map<String, Object> hm = new LinkedHashMap<>();
+                hm.put("actor_uid", actor.uid);
+                hm.put("target_uid", target.uid);
+                hm.put("hero_id", actor.heroId);
+                hm.put("skill_id", cause);
+                hm.put("dmg", dmg);
+                hm.put("crit", false);
+                hm.put("hp", 0);
+                events.add(new CombatEvent("HIT", hm));
+            }
+            EffectiveStats ts = computeEffectiveStats(target, null, "", scratchStatsB);
+            double dbRes = clamp(ts.values[StatKey.DEATHBLOW_RES] - target.deathblowResPenalty, 0.0, 95.0);
+            double killCh = clamp(100.0 - dbRes, 5.0, 100.0);
+            if (rollPct(killCh, ChanceOracle.EventKind.DEATHBLOW)) {
+                killHero(target, events, false, cause);
+            } else {
+                target.deathblowResPenalty = Math.min(80, target.deathblowResPenalty + 10);
+                if (events != null) events.add(new CombatEvent("DEATHS_DOOR_SURVIVE", mapOf("unit_uid", target.uid)));
+            }
+        }
+    }
+
+    /**
+     * Reactive Affliction Group-Stress Barks (Table 3):
+     * Triggers when an afflicted hero is attacked, an ally is attacked, or an ally attacks.
+     */
+    private void processReactiveAfflictionStress(
+            UnitState actor, List<UnitState> attackedTargets, boolean anyHit, boolean anyMiss, List<CombatEvent> events
+    ) {
+        Set<String> barked = new HashSet<>(4);
+        GameData gd = GameData.get();
+
+        // 1. Self attacked + 2. Ally attacked
+        for (int i = 0, n = attackedTargets.size(); i < n; i++) {
+            UnitState target = attackedTargets.get(i);
+            if (!target.alive || target.isCorpse) continue;
+
+            if (target.isAfflicted && target.traitId != null && !barked.contains(target.uid)) {
+                double ch = switch (target.traitId) {
+                    case "fearful", "paranoid", "masochistic", "irrational", "rapturous" -> 20.0;
+                    case "selfish" -> anyHit ? 20.0 : 0.0;
+                    case "refracted" -> anyHit ? 33.0 : 0.0;
+                    default -> 0.0;
+                };
+                if (ch > 0.0 && rng.nextDouble() * 100.0 < ch) {
+                    barked.add(target.uid);
+                    TraitDef td = gd.traits.get(target.traitId);
+                    if (td != null) {
+                        emitTraitBark(target, td, "reactive_stress", events);
+                        applyAfflictionGroupStress(target, 5, td.id, events);
+                    }
+                }
+            }
+
+            for (UnitState ally : livingHeroes(target.team)) {
+                if (ally == target || !ally.isAfflicted || ally.traitId == null || barked.contains(ally.uid)) continue;
+                double ch = switch (ally.traitId) {
+                    case "fearful", "paranoid", "irrational" -> 20.0;
+                    case "masochistic", "abusive" -> anyHit ? 20.0 : 0.0;
+                    case "refracted" -> anyHit ? 33.0 : 0.0;
+                    default -> 0.0;
+                };
+                if (ch > 0.0 && rng.nextDouble() * 100.0 < ch) {
+                    barked.add(ally.uid);
+                    TraitDef td = gd.traits.get(ally.traitId);
+                    if (td != null) {
+                        emitTraitBark(ally, td, "reactive_stress", events);
+                        applyAfflictionGroupStress(ally, 5, td.id, events);
+                    }
+                }
+            }
+        }
+
+        // 3. Ally attacks
+        if (actor.alive && !actor.isCorpse) {
+            for (UnitState ally : livingHeroes(actor.team)) {
+                if (ally == actor || !ally.isAfflicted || ally.traitId == null || barked.contains(ally.uid)) continue;
+                double ch = switch (ally.traitId) {
+                    case "fearful" -> (!anyHit && anyMiss) ? 20.0 : 0.0;
+                    case "selfish", "abusive", "irrational" -> 20.0;
+                    case "refracted" -> anyHit ? 33.0 : 0.0;
+                    default -> 0.0;
+                };
+                if (ch > 0.0 && rng.nextDouble() * 100.0 < ch) {
+                    barked.add(ally.uid);
+                    TraitDef td = gd.traits.get(ally.traitId);
+                    if (td != null) {
+                        emitTraitBark(ally, td, "reactive_stress", events);
+                        applyAfflictionGroupStress(ally, 5, td.id, events);
                     }
                 }
             }
@@ -1140,6 +1514,9 @@ public final class ArenaEngine {
         // Phase 1: Attack damage  ->  Phase 2: Riposte damage  ->  Phase 3: Attack effects  ->  Phase 4: Riposte effects
         ArrayList<UnitState> riposteResponders = null;
         ArrayList<AttackHitRecord> pendingAttackEffects = null;
+        ArrayList<UnitState> attackedTargets = null;
+        boolean anyAttackHit = false;
+        boolean anyAttackMiss = false;
         int enemyTeam = 1 - actor.team;
 
         for (int ti = 0, tn = actualTargetUids.size(); ti < tn; ti++) {
@@ -1150,7 +1527,8 @@ public final class ArenaEngine {
                 resolveFriendlyTarget(actor, sdef, target, events);
             } else {
                 UnitState actualTarget = target;
-                if (!sdef.isAoe && !sdef.ignoresGuard && target.guardedByUid != null) {
+                if (!sdef.ignoresGuard && target.guardedByUid != null
+                        && !(sdef.isAoe && actualTargetUids.contains(target.guardedByUid))) {
                     computeEffectiveStats(actor, target, "", scratchStatsC);
                     if (scratchStatsC.values[StatKey.IGNORE_GUARD] == 0.0) {
                         UnitState guardian = findUnit(target.guardedByUid);
@@ -1168,6 +1546,12 @@ public final class ArenaEngine {
                 boolean canRipostePre = sdef.triggersRiposte()
                         && actualTarget.alive && !actualTarget.isCorpse && !actualTarget.stunned && actualTarget.riposteRounds > 0;
                 AttackHitRecord hitRec = resolveAttackDamage(actor, hdef, sdef, actualTarget, events);
+                if (chanceOracle == null) {
+                    if (attackedTargets == null) attackedTargets = new ArrayList<>(4);
+                    attackedTargets.add(actualTarget);
+                    if (hitRec != null) anyAttackHit = true;
+                    else anyAttackMiss = true;
+                }
                 if (hitRec != null) {
                     if (pendingAttackEffects == null) pendingAttackEffects = new ArrayList<>(4);
                     pendingAttackEffects.add(hitRec);
@@ -1179,6 +1563,9 @@ public final class ArenaEngine {
                     }
                 }
             }
+        }
+        if (sdef.isAttack && chanceOracle == null && attackedTargets != null) {
+            processReactiveAfflictionStress(actor, attackedTargets, anyAttackHit, anyAttackMiss, events);
         }
 
         // Self buffs (applied AFTER target damage, marked fresh so they don't tick down on cast turn!)
@@ -2423,6 +2810,7 @@ public final class ArenaEngine {
         m.put("corpse_rounds", unit.corpseRounds);
         m.put("acted_this_round", unit.actedThisRound);
         m.put("selectable", isSelectable);
+        m.put("turn_activated", state.lockedActorUid != null && state.lockedActorUid.equals(unit.uid));
         m.put("stunned", unit.stunned);
         m.put("dazed", unit.dazed);
         m.put("at_deaths_door", unit.atDeathsDoor);

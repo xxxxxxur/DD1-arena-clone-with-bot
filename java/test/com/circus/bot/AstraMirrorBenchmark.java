@@ -7,12 +7,13 @@ import java.util.concurrent.*;
 /** Play each seed with Astra in both seats. A/B fixes the two lineups even when the bots swap. */
 public final class AstraMirrorBenchmark {
     public static void main(String[] args) throws Exception {
-        if (args.length < 5 || args.length > 7) throw new IllegalArgumentException(
-                "steps firstSeed seedCount workers teamIdsCsv|all [opponentClass [secondsPerMove]]");
+        if (args.length < 5 || args.length > 8) throw new IllegalArgumentException(
+                "steps firstSeed seedCount workers teamIdsCsv|all [opponentClass [secondsPerMove|- [candidateClass]]]");
         int steps = Integer.parseInt(args[0]), n = Integer.parseInt(args[2]);
         long first = Long.parseLong(args[1]);
         String opponentClass = args.length >= 6 ? args[5] : "adaptive_stochastic";
-        Double seconds = args.length == 7 ? Double.valueOf(args[6]) : null;
+        Double seconds = args.length >= 7 && !args[6].equals("-") ? Double.valueOf(args[6]) : null;
+        String candidateClass = args.length == 8 ? args[7] : "Astra_bot";
         String[] teams = args[4].equals("all")
                 ? TeamConfigStore.list().stream().map(TeamConfigStore.TeamEntry::id).sorted().toArray(String[]::new)
                 : args[4].split(",");
@@ -28,7 +29,7 @@ public final class AstraMirrorBenchmark {
                     final long seed = first + i;
                     final int s = seat;
                     results.submit(() -> {
-                        try (Bot astra = BotRegistry.createFromTeam(s == 0 ? left : right, "Astra_bot", "Astra", seed, seconds);
+                        try (Bot astra = BotRegistry.createFromTeam(s == 0 ? left : right, candidateClass, "Candidate", seed, seconds);
                              Bot opponent = BotRegistry.createFromTeam(s == 0 ? right : left, opponentClass, "Opponent", seed, seconds)) {
                             astra.setStepBudget(steps);
                             opponent.setStepBudget(steps);
