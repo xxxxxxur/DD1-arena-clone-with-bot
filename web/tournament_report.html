@@ -19,6 +19,8 @@
       --blue: #5dade2;
       --text: #eadbc8;
       --muted: #9e8b7a;
+      --print-paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+      --print-woodcut-hatch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='%23050202' stroke-width='0.65' opacity='0.24'%3E%3Cpath d='M-4,4 L4,-4 M0,12 L12,0 M0,24 L24,0 M12,24 L24,12 M20,28 L28,20'/%3E%3C/g%3E%3C/svg%3E");
     }
     * { box-sizing: border-box; }
     body {
@@ -276,13 +278,26 @@
     .winner-tag { color: var(--green); font-weight: 700; }
     .dmg-tag { color: #ff7b6b; }
     .stress-tag { color: var(--stress); }
+    .card, .dropzone, button { position: relative; }
+    header::after, .card::after, .dropzone::after, button::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      border-radius: inherit;
+      background-image: var(--print-paper-grain), var(--print-woodcut-hatch);
+      background-size: 180px 180px, 24px 24px;
+      mix-blend-mode: overlay;
+      opacity: 0.28;
+      z-index: 2;
+    }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
       <div>
-        <h1>⚔ Butcher's Circus · 锦标赛数据可视化分析</h1>
+        <h1>Butcher's Circus · 锦标赛数据可视化分析</h1>
         <small id="report-meta">导入任意锦标赛 JSON 文件，或从服务器历史记录加载完整对战数据</small>
       </div>
     </div>
@@ -290,16 +305,15 @@
       <select id="saved-select" title="服务器已保存的锦标赛报告">
         <option value="">-- 选择历史锦标赛报告 --</option>
       </select>
-      <label for="file-input"><button type="button" class="btn-gold" onclick="document.getElementById('file-input').click()">📂 导入 JSON 文件</button></label>
+      <label for="file-input"><button type="button" class="btn-gold" onclick="document.getElementById('file-input').click()">导入 JSON 文件</button></label>
       <input id="file-input" type="file" accept=".json,application/json" class="hidden" />
-      <button id="btn-download" class="hidden">💾 导出当前 JSON</button>
-      <button onclick="window.location.href='/'">🏰 返回角斗场大厅</button>
+      <button id="btn-download" class="hidden">导出当前 JSON</button>
+      <button onclick="window.location.href='/'">返回角斗场大厅</button>
     </div>
   </header>
 
   <main>
     <div id="dropzone" class="dropzone">
-      <div style="font-size:32px;margin-bottom:8px;">📊</div>
       <div style="font-size:16px;color:var(--gold);font-weight:700;">将锦标赛 JSON 文件拖放到此处，或点击右上角「导入 JSON 文件」</div>
       <div style="font-size:13px;color:var(--muted);margin-top:6px;">
         支持加载 <code>tournaments/tournament_*.json</code>，完整展示每场回合数、胜者、伤压总量、首个死门/折磨/心梗/死亡回合及队伍对比
@@ -313,7 +327,7 @@
       <!-- Leaderboard -->
       <section class="card">
         <h2>
-          <span>🏆 队伍实力分排行榜与综合表现 <small style="font-size:11.5px;color:var(--muted);font-weight:400;margin-left:6px;">实力分 = 65% BT对手强度胜率 + 20% 净存活优势 + 15% 净伤压效率</small></span>
+          <span>队伍实力分排行榜与综合表现 <small style="font-size:11.5px;color:var(--muted);font-weight:400;margin-left:6px;">实力分 = 65% BT对手强度胜率 + 20% 净存活优势 + 15% 净伤压效率</small></span>
           <span id="meta-speed" style="font-size:12px;color:var(--muted);font-weight:400;"></span>
         </h2>
         <div class="table-scroll">
@@ -323,7 +337,7 @@
 
       <!-- Team Comparison -->
       <section class="card">
-        <h2>⚖ 队伍深度对比（Team A vs Team B）</h2>
+        <h2>队伍深度对比（Team A vs Team B）</h2>
         <div class="compare-controls">
           <label>队伍 A：</label>
           <select id="cmp-team-a"></select>
@@ -338,13 +352,13 @@
       <!-- Heatmap + Output Chart -->
       <div class="grid-2">
         <section class="card">
-          <h2>🔥 两两交手胜率热力矩阵（行 vs 列）</h2>
+          <h2>两两交手胜率热力矩阵（行 vs 列）</h2>
           <div class="table-scroll">
             <table id="heatmap-table"></table>
           </div>
         </section>
         <section class="card">
-          <h2>💥 场均伤害总量 vs 压力总量对比</h2>
+          <h2>场均伤害总量 vs 压力总量对比</h2>
           <canvas id="chart-dmg-stress" class="chart"></canvas>
         </section>
       </div>
@@ -352,11 +366,11 @@
       <!-- Tempo Milestones + Rounds Histogram -->
       <div class="grid-2">
         <section class="card">
-          <h2>⏱ 队伍进攻节奏对比（场均造成首个死门 / 折磨 / 心梗 / 死亡回合）</h2>
+          <h2>队伍进攻节奏对比（场均造成首个死门 / 折磨 / 心梗 / 死亡回合）</h2>
           <canvas id="chart-milestones" class="chart"></canvas>
         </section>
         <section class="card">
-          <h2>📈 对局回合数分布直方图</h2>
+          <h2>对局回合数分布直方图</h2>
           <canvas id="chart-rounds" class="chart"></canvas>
         </section>
       </div>
@@ -364,7 +378,7 @@
       <!-- Full Per-Match Table -->
       <section class="card">
         <h2>
-          <span>📜 全部单场对局明细</span>
+          <span>全部单场对局明细</span>
           <div style="display:flex;gap:8px;align-items:center;font-weight:400;">
             <select id="filter-team"><option value="">全部队伍</option></select>
             <input id="filter-search" type="text" placeholder="搜索队伍/种子/胜因..." />

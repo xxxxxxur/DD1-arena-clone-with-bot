@@ -196,8 +196,8 @@ function updateCloseupButtonLabel() {
   btn.classList.toggle("active", on);
   btn.textContent =
     appState.lang === "zh"
-      ? (on ? "🎬 特写镜头: 开" : "🎬 特写镜头: 关")
-      : (on ? "🎬 Close-Up: ON" : "🎬 Close-Up: OFF");
+      ? (on ? "特写镜头: 开" : "特写镜头: 关")
+      : (on ? "Close-Up: ON" : "Close-Up: OFF");
   const hudBtn = $("btn-hud-closeup");
   const badge = $("hud-closeup-badge");
   if (hudBtn) hudBtn.classList.toggle("active", on);
@@ -209,7 +209,7 @@ function syncVfxControlsUi() {
   const btn = $("btn-vfx");
   const pop = $("vfx-popover");
   if (!vfx || !pop) return;
-  if (btn) btn.textContent = appState.lang === "zh" ? "⚙ 特效" : "⚙ VFX";
+  if (btn) btn.textContent = appState.lang === "zh" ? "特效" : "VFX";
   const title = $("vfx-title");
   if (title) title.textContent = appState.lang === "zh" ? "画面与特效设置" : "Visual Effects";
   for (const cb of pop.querySelectorAll("input[data-vfx]")) {
@@ -282,8 +282,8 @@ function appendGroupedBotOptions(sel, botOpts) {
 function renderSTierCompareCards() {
   const isZh = appState.lang === "zh";
   const title = isZh
-    ? "⚖️ S 级算法对比：AdaptiveStochasticBot vs Astra_bot"
-    : "⚖️ S-Tier Bot Comparison: AdaptiveStochasticBot vs Astra_bot";
+    ? "S 级算法对比：AdaptiveStochasticBot vs Astra_bot"
+    : "S-Tier Bot Comparison: AdaptiveStochasticBot vs Astra_bot";
   const bots = isZh
     ? [
         {
@@ -387,8 +387,8 @@ function updateRoomBudgetUi() {
   const vsSteps = vsbotBudgetMode === "steps";
   $("btn-vsbot-budget-time")?.classList.toggle("active", !vsSteps);
   $("btn-vsbot-budget-steps")?.classList.toggle("active", vsSteps);
-  if ($("btn-vsbot-budget-time")) $("btn-vsbot-budget-time").textContent = isZh ? "⏱ 时间" : "⏱ Time";
-  if ($("btn-vsbot-budget-steps")) $("btn-vsbot-budget-steps").textContent = isZh ? "👣 步数" : "👣 Steps";
+  if ($("btn-vsbot-budget-time")) $("btn-vsbot-budget-time").textContent = isZh ? "时间" : "Time";
+  if ($("btn-vsbot-budget-steps")) $("btn-vsbot-budget-steps").textContent = isZh ? "步数" : "Steps";
   if ($("vsbot-budget-label")) $("vsbot-budget-label").textContent = vsSteps ? (isZh ? "步数预算" : "Step Budget") : (isZh ? "时间预算" : "Time Budget");
   const vsIn = $("vsbot-budget");
   if (vsIn) {
@@ -404,8 +404,8 @@ function updateRoomBudgetUi() {
   const bvbSteps = bvbBudgetMode === "steps";
   $("btn-bvb-budget-time")?.classList.toggle("active", !bvbSteps);
   $("btn-bvb-budget-steps")?.classList.toggle("active", bvbSteps);
-  if ($("btn-bvb-budget-time")) $("btn-bvb-budget-time").textContent = isZh ? "⏱ 时间" : "⏱ Time";
-  if ($("btn-bvb-budget-steps")) $("btn-bvb-budget-steps").textContent = isZh ? "👣 步数" : "👣 Steps";
+  if ($("btn-bvb-budget-time")) $("btn-bvb-budget-time").textContent = isZh ? "时间" : "Time";
+  if ($("btn-bvb-budget-steps")) $("btn-bvb-budget-steps").textContent = isZh ? "步数" : "Steps";
   if ($("bvb-budget-mode-label")) $("bvb-budget-mode-label").textContent = isZh ? "预算模式" : "Budget Mode";
   for (const id of ["bvb-budget0", "bvb-budget1"]) {
     const inp = $(id);
@@ -443,8 +443,8 @@ function updateLabBudgetUi() {
 
   $("btn-budget-time")?.classList.toggle("active", !isSteps);
   $("btn-budget-steps")?.classList.toggle("active", isSteps);
-  if ($("btn-budget-time")) $("btn-budget-time").textContent = isZh ? "⏱ 时间" : "⏱ Time";
-  if ($("btn-budget-steps")) $("btn-budget-steps").textContent = isZh ? "👣 步数" : "👣 Steps";
+  if ($("btn-budget-time")) $("btn-budget-time").textContent = isZh ? "时间" : "Time";
+  if ($("btn-budget-steps")) $("btn-budget-steps").textContent = isZh ? "步数" : "Steps";
 
   const lbl = $("lab-budget-label");
   if (lbl) {
@@ -770,7 +770,7 @@ function bindEvents() {
 
   $("btn-mute").addEventListener("click", () => {
     appState.audio.setMuted(!appState.audio.muted);
-    $("btn-mute").textContent = appState.audio.muted ? "🔇 Muted" : "🔊 Audio";
+    $("btn-mute").textContent = appState.audio.muted ? "Muted" : "Audio";
   });
 
   $("btn-lobby").addEventListener("click", () => {
@@ -953,8 +953,8 @@ function bindEvents() {
     if (progFill) progFill.style.width = "0%";
     if (progLabel) {
       progLabel.textContent = appState.lang === "zh"
-        ? (isMirror ? "⚔ 正在进行镜像锦标赛..." : `⚔ 正在进行锦标赛（${selectedSpecs.length} 支队伍）...`)
-        : (isMirror ? "⚔ Running Mirror Tournament..." : `⚔ Running Tournament (${selectedSpecs.length} teams)...`);
+        ? (isMirror ? "正在进行镜像锦标赛..." : `正在进行锦标赛（${selectedSpecs.length} 支队伍）...`)
+        : (isMirror ? "Running Mirror Tournament..." : `Running Tournament (${selectedSpecs.length} teams)...`);
     }
     if (progStats) progStats.textContent = "0 / ? (0.0%)";
     out.textContent =
@@ -1054,7 +1054,7 @@ function bindEvents() {
       const r = statusData.result;
       if (progFill) progFill.style.width = "100%";
       if (progLabel) {
-        progLabel.textContent = appState.lang === "zh" ? "✅ 锦标赛已完成" : "✅ Tournament Complete";
+        progLabel.textContent = appState.lang === "zh" ? "锦标赛已完成" : "Tournament Complete";
       }
       if (progStats) {
         progStats.textContent = `${r.total_matches}/${r.total_matches} (100.0%) · ${r.elapsed_sec}s`;
@@ -1079,7 +1079,7 @@ function bindEvents() {
       }
       refreshReplays();
     } catch (e) {
-      if (progLabel) progLabel.textContent = appState.lang === "zh" ? "❌ 锦标赛失败" : "❌ Tournament Error";
+      if (progLabel) progLabel.textContent = appState.lang === "zh" ? "锦标赛失败" : "Tournament Error";
       out.textContent = "Error: " + e.message;
     } finally {
       btn.disabled = false;
@@ -1101,8 +1101,8 @@ function bindEvents() {
     const url = `${window.location.origin}/?room=${encodeURIComponent(appState.roomId)}&seat=1`;
     try {
       await navigator.clipboard.writeText(url);
-      $("btn-copy-p2").textContent = "✅ 已复制 / Copied!";
-      setTimeout(() => { $("btn-copy-p2").textContent = "📋 复制玩家 2 链接"; }, 1800);
+      $("btn-copy-p2").textContent = "已复制 / Copied!";
+      setTimeout(() => { $("btn-copy-p2").textContent = "复制玩家 2 链接"; }, 1800);
     } catch {
       prompt("Player 2 Link:", url);
     }
@@ -1175,7 +1175,7 @@ function bindEvents() {
   $("btn-pause").addEventListener("click", () => {
     if (appState.isReplay) {
       appState.replayRunning = !appState.replayRunning;
-      $("btn-pause").textContent = appState.replayRunning ? "⏸ Pause" : "▶ Resume";
+      $("btn-pause").textContent = appState.replayRunning ? "Pause" : "Resume";
     } else if (appState.ws && appState.ws.readyState === 1) {
       appState.ws.send(JSON.stringify({ type: "TOGGLE_PAUSE" }));
     }
@@ -1240,6 +1240,7 @@ function bindEvents() {
   };
 
   canvas.addEventListener("pointerdown", (e) => {
+    suppressNextClick = false;
     if (e.button !== 0 || appState.busyAnimating || !appState.obs || appState.obs.finished) return;
     const obs = appState.obs;
     if (!obs.is_my_turn || appState.seat < 0 || appState.isReplay || appState.armedSkillId) return;
@@ -1447,7 +1448,7 @@ function updateSearchConsole(stats) {
     ? `<div class="bsc-row"><span class="bsc-label">步数预算 / 耗时</span><span class="bsc-val">${stats.step_budget.toLocaleString()} 步${stats.step_cost > 1 ? ` (神经${stats.step_cost}x)` : ""} · ${stats.elapsed_ms ?? 0} ms</span></div>`
     : `<div class="bsc-row"><span class="bsc-label">耗时 / 预算</span><span class="bsc-val">${stats.elapsed_ms ?? 0} ms / ${stats.budget_ms ?? 0} ms</span></div>`;
   const timeoutRow = stats.timed_out
-    ? `<div class="bsc-row"><span class="bsc-label">⏱ 超时惩罚</span><span class="bsc-val" style="color:#ff5a5a">${stats.timeout_note || "超时，随机角色跳过回合"}</span></div>`
+    ? `<div class="bsc-row"><span class="bsc-label">超时惩罚</span><span class="bsc-val" style="color:#ff5a5a">${stats.timeout_note || "超时，随机角色跳过回合"}</span></div>`
     : "";
   body.innerHTML = `
     <div class="bsc-row"><span class="bsc-label">行动方</span><span class="bsc-val gold">${teamTag ? `[${teamTag}] ` : ""}${stats.bot_name || "Bot"} (${stats.bot_class || ""})</span></div>
@@ -1498,7 +1499,7 @@ function onRoomStateUpdate() {
       champCtrl?.renderDraftView();
       const titleEl = $("draft-step-title");
       const subEl = $("draft-step-sub");
-      if (titleEl) titleEl.textContent = appState.lang === "zh" ? "⚔ 双方阵容已确立！" : "⚔ Lineups Locked!";
+      if (titleEl) titleEl.textContent = appState.lang === "zh" ? "双方阵容已确立！" : "Lineups Locked!";
       if (subEl) subEl.textContent = appState.lang === "zh" ? "展示最终 P3 选择，即将拉开备战席..." : "Revealing final P3 picks before entering Setup...";
       appState.draftStage.playTransitionToBench(() => enterSetup(true), 2.6);
     } else {
@@ -1507,7 +1508,7 @@ function onRoomStateUpdate() {
   } else if (room.mode === "bot_vs_bot") {
     showView("view-combat");
     $("spectate-bar").classList.remove("hidden");
-    $("btn-pause").textContent = room.paused ? "▶ Resume" : "⏸ Pause";
+    $("btn-pause").textContent = room.paused ? "Resume" : "Pause";
   }
 }
 
@@ -1516,13 +1517,13 @@ function updateConnectionCard() {
   if (!room) return;
   const isPvp = room.mode === "pvp";
   $("conn-mode-title").textContent = isPvp
-    ? (appState.lang === "zh" ? "🎭 本地双开 PvP 对战" : "🎭 LOCAL 2-PLAYER PVP")
-    : (appState.lang === "zh" ? `🤖 对手: ${room.p1_name}` : `🤖 OPPONENT: ${room.p1_name}`);
+    ? (appState.lang === "zh" ? "本地双开 PvP 对战" : "LOCAL 2-PLAYER PVP")
+    : (appState.lang === "zh" ? `对手: ${room.p1_name}` : `OPPONENT: ${room.p1_name}`);
   $("pvp-invite-controls").classList.toggle("hidden", !isPvp);
   if (isPvp) {
     $("invite-room-code").textContent = room.room_id;
-    const p1 = room.p0_connected ? (room.p0_ready ? "P1 ✅已锁定" : "P1 ⏳配队中") : "P1 ○未连接";
-    const p2 = room.p1_connected ? (room.p1_ready ? "P2 ✅已锁定" : "P2 ⏳配队中") : "P2 ○等待加入";
+    const p1 = room.p0_connected ? (room.p0_ready ? "P1已锁定" : "P1配队中") : "P1 未连接";
+    const p2 = room.p1_connected ? (room.p1_ready ? "P2已锁定" : "P2配队中") : "P2 等待加入";
     $("invite-seat-status").textContent = `${p1}   vs   ${p2}`;
   } else {
     $("invite-seat-status").textContent = appState.lang === "zh" ? "AI 已就绪，锁定后即刻开战！" : "AI Ready — Lock In to Fight!";
@@ -1593,7 +1594,7 @@ function renderTeamBuilder() {
       }
       if (isTaken) {
         $("ready-status").textContent =
-          appState.lang === "zh" ? "⚠ 竞技场规则：禁止选择重复职业！" : "⚠ Duplicate hero classes are not allowed!";
+          appState.lang === "zh" ? "竞技场规则：禁止选择重复职业！" : "Duplicate hero classes are not allowed!";
         return;
       }
       const hdef = appState.bootstrap.heroes[hid];
@@ -1805,7 +1806,7 @@ function renderTrinketPicker() {
     row.innerHTML = `
       <img src="/api/trinket_icon/${t.id}" loading="lazy" />
       <div class="trinket-meta">
-        <div class="trinket-name">${trinketName(t)} ${t.hero_class ? "★" : ""}</div>
+        <div class="trinket-name">${trinketName(t)} </div>
         <div class="trinket-desc">${trinketDesc(t)}</div>
       </div>
     `;
@@ -2036,19 +2037,19 @@ function renderArmedSkillTargetPreview(hoveredUnit, clientX, clientY) {
   const dbRow = p.dbChance === null
     ? ""
     : p.dbReady
-      ? `<div class="stp-row stp-db"><span>☠ ${zh ? "致死概率" : "DEATHBLOW"}</span><b>${p.dbChance}%</b></div>`
-      : `<div class="stp-row stp-db-dim"><span>☠ ${zh ? "致死概率" : "DEATHBLOW"}</span><b>${p.dbChance}% <small>(${p.canKnockToDd ? (zh ? "可打入死门" : "Can trigger DD") : (zh ? "需先打入死门" : "Requires DD")})</small></b></div>`;
+      ? `<div class="stp-row stp-db"><span>${zh ? "致死概率" : "DEATHBLOW"}</span><b>${p.dbChance}%</b></div>`
+      : `<div class="stp-row stp-db-dim"><span>${zh ? "致死概率" : "DEATHBLOW"}</span><b>${p.dbChance}% <small>(${p.canKnockToDd ? (zh ? "可打入死门" : "Can trigger DD") : (zh ? "需先打入死门" : "Requires DD")})</small></b></div>`;
 
   const guardNote = p.guardedBy
-    ? `<div class="stp-guard">🛡 ${zh ? `由 ${heroName(p.guardedBy.hero_id)} 守护代承` : `Guarded by ${heroName(p.guardedBy.hero_id)}`}</div>`
+    ? `<div class="stp-guard">${zh ? `由 ${heroName(p.guardedBy.hero_id)} 守护代承` : `Guarded by ${heroName(p.guardedBy.hero_id)}`}</div>`
     : "";
 
   const html = `
     <div class="stp-title">${skillName(sdef)} ▸ <span style="color:#ff9488">${heroName(p.target.hero_id)}</span></div>
     ${guardNote}
-    <div class="stp-row"><span>🎯 ${zh ? "命中率" : "HIT"}</span><b style="color:${hitColor}">${p.hitPct}%</b></div>
-    <div class="stp-row"><span>⚔ ${zh ? "伤害范围" : "DMG"}</span><b style="color:#ff7e70">${dmgText}</b></div>
-    <div class="stp-row"><span>✦ ${zh ? "暴击率" : "CRIT"}</span><b style="color:#ffd264">${p.critPct}%</b></div>
+    <div class="stp-row"><span>${zh ? "命中率" : "HIT"}</span><b style="color:${hitColor}">${p.hitPct}%</b></div>
+    <div class="stp-row"><span>${zh ? "伤害范围" : "DMG"}</span><b style="color:#ff7e70">${dmgText}</b></div>
+    <div class="stp-row"><span>${zh ? "暴击率" : "CRIT"}</span><b style="color:#ffd264">${p.critPct}%</b></div>
     ${dbRow}
   `;
 
@@ -2077,7 +2078,7 @@ function getDefaultHeroTooltipHtml(u, obs, canAct) {
     }
   }
   if (u.stunned && canAct) {
-    return `<strong style="color:#ffe066">⚡ ${
+    return `<strong style="color:#ffe066">${
       appState.lang === "zh" ? "该英雄已被眩晕！点击跳过以解除眩晕并获得 +50% 眩晕抗性。" : "Hero is STUNNED! Click PASS to recover (+50% Stun Resist)."
     }</strong>`;
   }
@@ -2087,7 +2088,7 @@ function getDefaultHeroTooltipHtml(u, obs, canAct) {
     }</strong>`;
   }
   if (obs.is_my_turn && u.selectable && !u.turn_activated && appState.seat >= 0 && !appState.isReplay) {
-    return `<strong style="color:#ffd25a">⏳ ${
+    return `<strong style="color:#ffd25a">${
       appState.lang === "zh"
         ? "长按舞台上的我方角色 0.4s 激活开始回合，随后可用 [1-4] 快捷键或点击技能释放。"
         : "Hold a selectable hero for 0.4s to start their turn, then cast skills (hotkeys 1-4)."
@@ -2170,27 +2171,27 @@ function renderEnemyStatuses(u) {
   const el = $("hud-enemy-statuses");
   if (!el) return;
   const chips = [];
-  if (u.is_corpse) chips.push(appState.lang === "zh" ? "☠ 尸体" : "☠ Corpse");
-  if (u.at_deaths_door) chips.push(appState.lang === "zh" ? "☠ 濒死之门" : "☠ Death's Door");
-  if (u.stunned) chips.push(appState.lang === "zh" ? "⚡ 眩晕" : "⚡ Stunned");
+  if (u.is_corpse) chips.push(appState.lang === "zh" ? "尸体" : "Corpse");
+  if (u.at_deaths_door) chips.push(appState.lang === "zh" ? "濒死之门" : "Death's Door");
+  if (u.stunned) chips.push(appState.lang === "zh" ? "眩晕" : "Stunned");
   if (u.dazed) chips.push(appState.lang === "zh" ? "◐ 晕眩" : "◐ Dazed");
-  if (u.marked_rounds > 0) chips.push(`${appState.lang === "zh" ? "🎯 标记" : "🎯 Marked"} (${u.marked_rounds})`);
-  if (u.stealth_rounds > 0) chips.push(`${appState.lang === "zh" ? "👁 潜行" : "👁 Stealth"} (${u.stealth_rounds})`);
-  if (u.riposte_rounds > 0) chips.push(`${appState.lang === "zh" ? "⚔ 反击" : "⚔ Riposte"} (${u.riposte_rounds})`);
+  if (u.marked_rounds > 0) chips.push(`${appState.lang === "zh" ? "标记" : "Marked"} (${u.marked_rounds})`);
+  if (u.stealth_rounds > 0) chips.push(`${appState.lang === "zh" ? "潜行" : "Stealth"} (${u.stealth_rounds})`);
+  if (u.riposte_rounds > 0) chips.push(`${appState.lang === "zh" ? "反击" : "Riposte"} (${u.riposte_rounds})`);
   if (u.aegis_blocks > 0) chips.push(`${appState.lang === "zh" ? "◈ 盾牌格挡" : "◈ Aegis"} ×${u.aegis_blocks}`);
   if (u.guarded_by_uid) {
     const allUnits = [...(appState.lastObs?.my_units || []), ...(appState.lastObs?.enemy_units || [])];
     const g = allUnits.find((x) => x.uid === u.guarded_by_uid);
     const gName = g ? heroName(g.hero_id) : (appState.lang === "zh" ? "队友" : "Ally");
-    chips.push(appState.lang === "zh" ? `🛡 被${gName}守护` : `🛡 Guarded by ${gName}`);
+    chips.push(appState.lang === "zh" ? `被${gName}守护` : `Guarded by ${gName}`);
   }
   if (u.guard_blocked_rounds > 0) {
-    chips.push(appState.lang === "zh" ? `🚫 无法被守护 (${u.guard_blocked_rounds})` : `🚫 Guard Blocked (${u.guard_blocked_rounds})`);
+    chips.push(appState.lang === "zh" ? `无法被守护 (${u.guard_blocked_rounds})` : `Guard Blocked (${u.guard_blocked_rounds})`);
   }
   const bleedSum = (u.dots || []).filter((d) => d.kind === "bleed").reduce((a, b) => a + b.amount, 0);
   const blightSum = (u.dots || []).filter((d) => d.kind === "blight").reduce((a, b) => a + b.amount, 0);
-  if (bleedSum > 0) chips.push(`${appState.lang === "zh" ? "🩸 流血" : "🩸 Bleed"} ${bleedSum}/r`);
-  if (blightSum > 0) chips.push(`${appState.lang === "zh" ? "☠ 瘟疫" : "☠ Blight"} ${blightSum}/r`);
+  if (bleedSum > 0) chips.push(`${appState.lang === "zh" ? "流血" : "Bleed"} ${bleedSum}/r`);
+  if (blightSum > 0) chips.push(`${appState.lang === "zh" ? "瘟疫" : "Blight"} ${blightSum}/r`);
   if (u.buffs && u.buffs.length) {
     const pos = u.buffs.filter((b) => b.value > 0).length;
     const neg = u.buffs.filter((b) => b.value < 0).length;
@@ -2217,7 +2218,7 @@ function renderHeroPanel() {
   renderPortraitSeal($("hud-hero-seal"), u.trait_id);
   $("hud-hero-name").textContent = heroName(u.hero_id) + (u.is_beast ? " [BEAST]" : "");
   $("hud-hero-rank").textContent = `R${u.rank}`;
-  $("hud-hero-hp").textContent = `${u.hp} / ${u.max_hp}` + (u.at_deaths_door ? " ☠" : "");
+  $("hud-hero-hp").textContent = `${u.hp} / ${u.max_hp}` ;
   $("hud-hero-stress").textContent = `${u.stress} / 200`;
   $("hud-hero-stats").innerHTML = renderBaseStats(u, true);
   $("hud-hero-res").innerHTML = renderResistances(u);
@@ -2357,15 +2358,15 @@ function renderEnemyPanel() {
 
   const restoreHeroTooltip = () => {
     const hero = obs.my_units.find((x) => x.uid === appState.selectedActorUid) || obs.my_units.find((x) => x.alive);
-    const canAct = obs.is_my_turn && hero?.selectable && appState.seat >= 0 && !appState.isReplay;
+    const canAct = obs.is_my_turn && hero?.selectable && !!hero?.turn_activated && appState.seat >= 0 && !appState.isReplay;
     setHudTooltip(getDefaultHeroTooltipHtml(hero, obs, canAct));
   };
 
   $("hud-enemy-portrait").src = `/api/portrait/${u.hero_id}/${u.variant}`;
   renderPortraitSeal($("hud-enemy-seal"), u.trait_id);
-  $("hud-enemy-name").textContent = (u.is_corpse ? "☠ " : "") + heroName(u.hero_id);
+  $("hud-enemy-name").textContent = heroName(u.hero_id);
   $("hud-enemy-rank").textContent = `R${u.rank}`;
-  $("hud-enemy-hp").textContent = `${u.hp} / ${u.max_hp}` + (u.at_deaths_door ? " ☠" : "");
+  $("hud-enemy-hp").textContent = `${u.hp} / ${u.max_hp}` ;
   $("hud-enemy-stress").textContent = u.is_corpse ? "CORPSE" : `${u.stress} / 200`;
   $("hud-enemy-stats").innerHTML = renderBaseStats(u, false);
   $("hud-enemy-res").innerHTML = renderResistances(u);
@@ -2434,25 +2435,25 @@ function appendEventsToLog(events, obs) {
       line = `  ↳ ${unitLabel(d.unit_uid, obs)} +${d.amount} Stress (${d.stress}/200)`;
     } else if (ev.type === "RESOLVE_CHECK") {
       cls += d.is_virtue ? " log-crit" : " log-death";
-      line = `★ ${unitLabel(d.unit_uid, obs)} → ${appState.lang === "zh" ? d.name_zh : d.name_en}!`;
+      line = `${unitLabel(d.unit_uid, obs)} → ${appState.lang === "zh" ? d.name_zh : d.name_en}!`;
     } else if (ev.type === "BARK") {
       cls += d.is_afflicted ? " log-stress" : " log-crit";
       const txt = appState.lang === "zh" ? (d.text_zh || d.text_en) : (d.text_en || d.text_zh);
-      line = `💬 ${unitLabel(d.unit_uid, obs)}: "${txt}"`;
+      line = `${unitLabel(d.unit_uid, obs)}: "${txt}"`;
     } else if (ev.type === "AFFLICTION_ACT") {
       cls += " log-death";
       line = d.kind === "attack_ally"
-        ? `☠ ${unitLabel(d.actor_uid, obs)} 失控攻击队友 ${unitLabel(d.target_uid, obs)}!`
-        : `☠ ${unitLabel(d.actor_uid, obs)} 失控自残!`;
+        ? `${unitLabel(d.actor_uid, obs)} 失控攻击队友 ${unitLabel(d.target_uid, obs)}!`
+        : `${unitLabel(d.actor_uid, obs)} 失控自残!`;
     } else if (ev.type === "HEART_ATTACK") {
       cls += " log-death";
-      line = `☠ HEART ATTACK: ${unitLabel(d.unit_uid, obs)}!`;
+      line = `HEART ATTACK: ${unitLabel(d.unit_uid, obs)}!`;
     } else if (ev.type === "BOT_TIMEOUT") {
       cls += " log-death";
-      line = `⏱ BOT 超时 (0.6s)：${d.note || "随机角色跳过回合"}`;
+      line = `BOT 超时 (0.6s)：${d.note || "随机角色跳过回合"}`;
     } else if (ev.type === "DEATHBLOW") {
       cls += " log-death";
-      line = `☠ DEATHBLOW! ${unitLabel(d.unit_uid, obs)} (${d.cause})`;
+      line = `DEATHBLOW! ${unitLabel(d.unit_uid, obs)} (${d.cause})`;
     }
     if (line) {
       const div = document.createElement("div");
@@ -2512,7 +2513,7 @@ function showResultsModal(obs) {
     const name = hDef ? (isZh ? hDef.name_zh : hDef.name_en) : (u.name || u.hero_id);
     const statusText = alive
       ? `HP ${u.hp}/${u.max_hp} · ${isZh ? "压" : "ST"} ${u.stress}`
-      : (isZh ? "☠ 阵亡" : "☠ FALLEN");
+      : (isZh ? "阵亡" : "FALLEN");
     return `
       <div class="poster-hero-chip ${alive ? "" : "fallen"}">
         <img src="/api/portrait/${u.hero_id}/${u.variant || "A"}" alt="" />
@@ -2578,7 +2579,7 @@ async function renderReplayList(apiBase, listElId, emptyZh, emptyEn) {
     row.innerHTML = `<span>${r.bot0} vs ${r.bot1} (${r.rounds}r)</span>`;
     const btn = document.createElement("button");
     btn.className = "btn-mini";
-    btn.textContent = "▶ Watch";
+    btn.textContent = "Watch";
     btn.addEventListener("click", async () => {
       closeAllBuildingModals();
       const rr = await fetch(`${apiBase}/${encodeURIComponent(r.filename)}`);
@@ -2618,8 +2619,8 @@ async function playReplayObject(replay) {
   appState.seat = -1;
   $("combat-log").innerHTML = "";
   $("spectate-bar").classList.remove("hidden");
-  $("spectate-label").textContent = `🎬 REPLAY: ${replay.bot0} vs ${replay.bot1}`;
-  $("btn-pause").textContent = "⏸ Pause";
+  $("spectate-label").textContent = `REPLAY: ${replay.bot0} vs ${replay.bot1}`;
+  $("btn-pause").textContent = "Pause";
   showView("view-combat");
   appState.audio.startArenaMusic();
 
@@ -2728,34 +2729,34 @@ function renderStageIconTooltip(hb, clientX, clientY) {
     body = hb.negBuffs.map((b) => formatBuffEntryLine(b, zh)).join("");
   } else if (hb.kind === "bleed") {
     const tot = hb.bleedDots.reduce((s, d) => s + d.amount, 0);
-    title = zh ? `🩸 流血 (${tot} 点/回合)` : `🩸 Bleed (${tot} pts/rd)`;
+    title = zh ? `流血 (${tot} 点/回合)` : `Bleed (${tot} pts/rd)`;
     color = "#ff5c5c";
     body = hb.bleedDots.map((d) =>
       `<div class="sbt-line"><span>${d.amount} ${zh ? "点/回合" : "pts/rd"}</span><span class="sbt-dur">${d.rounds_left} ${zh ? "回合" : "rds"}</span></div>`
     ).join("") + `<div class="sbt-note">${zh ? "竞技场规则：流血不会触发致死判定" : "Circus rule: DoT cannot trigger Deathblow"}</div>`;
   } else if (hb.kind === "blight") {
     const tot = hb.blightDots.reduce((s, d) => s + d.amount, 0);
-    title = zh ? `☣ 腐蚀 (${tot} 点/回合)` : `☣ Blight (${tot} pts/rd)`;
+    title = zh ? `腐蚀 (${tot} 点/回合)` : `Blight (${tot} pts/rd)`;
     color = "#8ce038";
     body = hb.blightDots.map((d) =>
       `<div class="sbt-line"><span>${d.amount} ${zh ? "点/回合" : "pts/rd"}</span><span class="sbt-dur">${d.rounds_left} ${zh ? "回合" : "rds"}</span></div>`
     ).join("") + `<div class="sbt-note">${zh ? "竞技场规则：腐蚀不会触发致死判定" : "Circus rule: DoT cannot trigger Deathblow"}</div>`;
   } else if (hb.kind === "horror") {
     const tot = hb.horrorDots.reduce((s, d) => s + d.amount, 0);
-    title = zh ? `👁 恐惧 (+${tot} 压力/回合)` : `👁 Horror (+${tot} Stress/rd)`;
+    title = zh ? `恐惧 (+${tot} 压力/回合)` : `Horror (+${tot} Stress/rd)`;
     color = "#c8a4ff";
     body = hb.horrorDots.map((d) =>
       `<div class="sbt-line"><span>+${d.amount} ${zh ? "压力/回合" : "stress/rd"}</span><span class="sbt-dur">${d.rounds_left} ${zh ? "回合" : "rds"}</span></div>`
     ).join("");
   } else if (hb.kind === "regen") {
     const tot = hb.regenDots.reduce((s, d) => s + d.amount, 0);
-    title = zh ? `✦ 再生 (+${tot} 生命/回合)` : `✦ Restoration (+${tot} HP/rd)`;
+    title = zh ? `再生 (+${tot} 生命/回合)` : `Restoration (+${tot} HP/rd)`;
     color = "#5cf282";
     body = hb.regenDots.map((d) =>
       `<div class="sbt-line"><span>+${d.amount} ${zh ? "生命/回合" : "HP/rd"}</span><span class="sbt-dur">${d.rounds_left} ${zh ? "回合" : "rds"}</span></div>`
     ).join("");
   } else if (hb.kind === "stun") {
-    title = zh ? "⚡ 眩晕 (Stunned)" : "⚡ Stunned";
+    title = zh ? "眩晕 (Stunned)" : "Stunned";
     color = "#ffe066";
     body = `<div>${zh ? "跳过本回合行动，解除后获得 +50% 眩晕抗性（持续 2 回合）" : "Skips next turn; gains +50% Stun Resist for 2 rounds on recovery."}</div>`;
   } else if (hb.kind === "daze") {
@@ -2763,15 +2764,15 @@ function renderStageIconTooltip(hb, clientX, clientY) {
     color = "#f0cf5a";
     body = `<div>${zh ? "必须等队内其他未晕眩英雄全部行动完毕后才可行动" : "Must act after all non-dazed allies have acted."}</div>`;
   } else if (hb.kind === "mark") {
-    title = zh ? `🎯 标记 (${u.marked_rounds} 回合)` : `🎯 Marked (${u.marked_rounds} rds)`;
+    title = zh ? `标记 (${u.marked_rounds} 回合)` : `Marked (${u.marked_rounds} rds)`;
     color = "#ff5959";
     body = `<div>${zh ? "受到针对标记的技能额外伤害/暴击/致死率加成" : "Takes bonus damage/crit/deathblow from mark-synergy skills."}</div>`;
   } else if (hb.kind === "stealth") {
-    title = zh ? `🌫 潜行 (${u.stealth_rounds} 回合)` : `🌫 Stealthed (${u.stealth_rounds} rds)`;
+    title = zh ? `潜行 (${u.stealth_rounds} 回合)` : `Stealthed (${u.stealth_rounds} rds)`;
     color = "#c299ff";
     body = `<div>${zh ? "无法被普通单体攻击直接选中（AoE 与破潜行技能除外）" : "Cannot be directly targeted by standard single-target attacks."}</div>`;
   } else if (hb.kind === "riposte") {
-    title = zh ? `⚔ 反击姿态 (${u.riposte_rounds} 回合)` : `⚔ Riposte (${u.riposte_rounds} rds)`;
+    title = zh ? `反击姿态 (${u.riposte_rounds} 回合)` : `Riposte (${u.riposte_rounds} rds)`;
     color = "#ffd480";
     body = `<div>${zh ? "受到直接伤害攻击时自动反击（0 伤害纯减益/压力技不触发反击）" : "Counters direct-damage attacks (non-damaging skills do not trigger Riposte)."}</div>`;
   } else if (hb.kind === "guard") {
@@ -2779,26 +2780,26 @@ function renderStageIconTooltip(hb, clientX, clientY) {
     const g = u.guarded_by_uid ? allUnits.find((x) => x.uid === u.guarded_by_uid) : null;
     const gName = g ? heroName(g.hero_id) : (zh ? "队友" : "Ally");
     const rds = g?.guard_rounds ?? u.guard_rounds ?? 0;
-    title = zh ? `🛡 被${gName}守护 (${rds} 回合)` : `🛡 Guarded by ${gName} (${rds} rds)`;
+    title = zh ? `被${gName}守护 (${rds} 回合)` : `Guarded by ${gName} (${rds} rds)`;
     color = "#80d4ff";
     body = `<div>${zh ? `正受到 ${gName} 守护，单体攻击将由 ${gName} 承受` : `Protected by ${gName}; single-target attacks are intercepted.`}</div>`;
   } else if (hb.kind === "guard_blocked") {
-    title = zh ? `🚫 无法被守护 (${u.guard_blocked_rounds} 回合)` : `🚫 Guard Blocked (${u.guard_blocked_rounds} rds)`;
+    title = zh ? `无法被守护 (${u.guard_blocked_rounds} 回合)` : `Guard Blocked (${u.guard_blocked_rounds} rds)`;
     color = "#ff8a65";
     body = `<div>${zh ? "守护已被打破，持续期间无法成为守护目标" : "Guard broken; cannot be guarded while active."}</div>`;
   } else if (hb.kind === "block") {
-    title = zh ? `🛡 神盾格挡 (${u.aegis_blocks} 层)` : `🛡 Aegis Block (${u.aegis_blocks})`;
+    title = zh ? `神盾格挡 (${u.aegis_blocks} 层)` : `Aegis Block (${u.aegis_blocks})`;
     color = "#70d6ff";
     body = `<div>${zh ? "完全抵挡下一次直接伤害（消耗 1 层）" : "Negates incoming direct HP damage (consumes 1 stack)."}</div>`;
   } else if (hb.kind === "deaths_door") {
     const dbr = Math.round(u.stats?.deathblow_res ?? 75);
-    title = zh ? "☠ 濒临死门 (Death's Door)" : "☠ Death's Door";
+    title = zh ? "濒临死门 (Death's Door)" : "Death's Door";
     color = "#ff3b3b";
     body = `<div>${zh ? `当前抗死门：${dbr}%；再次受直接伤害将触发致死判定（200 压力心梗直接即死）` : `Deathblow Resist: ${dbr}%. Any direct hit risks Deathblow (200 Stress Heart Attack is instant death).`}</div>`;
   } else if (hb.kind === "virtued" || hb.kind === "afflicted") {
     const tr = appState.bootstrap?.traits?.[u.trait_id];
     const tName = tr ? (zh ? tr.name_zh : tr.name_en) : (u.trait_id || "");
-    title = hb.kind === "virtued" ? `✦ ${zh ? "美德" : "Virtue"}: ${tName}` : `☠ ${zh ? "折磨" : "Affliction"}: ${tName}`;
+    title = hb.kind === "virtued" ? `${zh ? "美德" : "Virtue"}: ${tName}` : `${zh ? "折磨" : "Affliction"}: ${tName}`;
     color = hb.kind === "virtued" ? "#ffe478" : "#ff5252";
     body = `<div>${zh ? "100 压力决心检定永久状态（本场持续生效）" : "Resolve check trait active for the rest of the match."}</div>`;
   }

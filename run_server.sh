@@ -64,7 +64,18 @@ if ! JAVA_BIN="$(find_java)"; then
     exit 1
 fi
 
+NEED_BUILD=0
 if [[ ! -f "$OUT_DIR/com/circus/Main.class" ]]; then
+    NEED_BUILD=1
+else
+    for src_dir in "$ROOT/java/src" "$ROOT/bot" "$ROOT/championship_bot"; do
+        if [[ -d "$src_dir" ]] && [[ -n "$(find "$src_dir" -type f -name '*.java' -newer "$OUT_DIR/com/circus/Main.class" -print -quit)" ]]; then
+            NEED_BUILD=1
+            break
+        fi
+    done
+fi
+if [[ "$NEED_BUILD" -eq 1 ]]; then
     "$ROOT/build.sh"
 fi
 
