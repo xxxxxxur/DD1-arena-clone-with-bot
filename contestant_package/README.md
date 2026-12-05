@@ -10,7 +10,7 @@
 2. **4 人阵容配装与站位 (`buildLoadout`)**：将选出的 4 名英雄排定 1~4 号位，并为其配置合法技能与饰品。
 3. **0.6 秒实时战斗决策 (`chooseAction`)**：在每步 **0.6 秒（600ms）** 硬超时内，从合法动作中选择最优技能/换位/跳过。
 
-**注意**：本选手包**不提供任何预设阵容**。除了官方提供的 3 档 + 随机陪练外，如果你想用固定阵容测试战斗 AI，请自己在 `team/` 下构造两个阵容进行对打。
+**注意**：本选手包**不提供任何预设阵容，也不提供官方冠军赛 BP 陪练**。你需要自己研究英雄技能与饰品数值，通过实验找出合理的阵容与 BP 体系；官方提供的 3 档 + 随机陪练均为**非冠军赛战斗 Bot**，供你在自建双阵容上验证战斗 AI 与阵容强度。
 
 规则全文见 [RULES.md](RULES.md)，Java 接口文档见 [API_GUIDE.md](API_GUIDE.md)，全部 18 位英雄、126 个技能与 103 件饰品的数值见 `reference/` 目录。
 
@@ -50,30 +50,31 @@ public class MyChampionshipBot extends AbstractBot implements ChampionshipBot {
 # 1. 编译你的 Bot（自动检查语法与接口）
 .\build.bat                    # macOS/Linux: ./build.sh
 
-# 2. 查看官方陪练列表
+# 2. 查看可用陪练列表
 .\match.bat list               # macOS/Linux: ./match.sh list
 
-# 3. 快速冒烟 + 超时检查（必跑！分别与随机陪练、弱档陪练各打 1 局 BO3）
+# 3. 冠军赛接口与超时检查（必跑！与纯随机 champ_random 打 1 局 BO3）
 .\match.bat check MyChampionshipBot
 
-# 4. 冠军赛 BO3 陪练对战（支持 random / weak / mid / strong 或具体 ID）
-.\match.bat champ MyChampionshipBot champ_random --matches 5 --workers 4
-.\match.bat champ MyChampionshipBot weak --matches 5 --workers 4
-.\match.bat champ MyChampionshipBot mid --matches 5 --workers 4
-.\match.bat champ MyChampionshipBot strong --matches 5 --workers 4
-
-# 5. 自建双阵容对打（无预设阵容，自己在 team/ 下造两个 .json 对打，0.6s 预算）
+# 4. 自己造两个阵容（在 team/ 下新建 team_a.json 和 team_b.json），与官方非冠军赛陪练或自己互打（0.6s 预算）
 .\match.bat duel team_a team_b --matches 20 --workers 4
+.\match.bat duel team_a@MyChampionshipBot team_b@random --matches 20 --workers 4
+.\match.bat duel team_a@MyChampionshipBot team_b@weak --matches 20 --workers 4
+.\match.bat duel team_a@MyChampionshipBot team_b@mid --matches 20 --workers 4
+.\match.bat duel team_a@MyChampionshipBot team_b@strong --matches 20 --workers 4
+
+# 5. 冠军赛 BO3 自博弈 / 多版本互打（验证完整 BP + 配装 + 战斗）
+.\match.bat champ MyChampionshipBot MyChampionshipBot --matches 5 --workers 4
 ```
 
-### 官方陪练档位说明
+### 官方陪练档位说明（非冠军赛战斗 Bot，无 BP、无预设阵容）
 
-| 陪练 ID | 别名 | 档位 | 特点说明 |
+| 陪练后缀 | 底层 Bot | 档位 | 特点说明 |
 |---|---|---|---|
-| `champ_random` | `random` | 随机 | 随机 BP、随机配装、随机出招，用于验证合法性与基础逻辑 |
-| `champ_b_counter` / `champ_b_denial` | `weak` | 弱档 (B+) | 经典 Alpha-Beta 搜索 (0.6s) + 反制/封锁 BP |
-| `champ_a_counter` / `champ_a_denial` | `mid` | 中档 (A) | DeepSets 神经网络搜索 (0.6s) + 反制/封锁 BP |
-| `champ_s_counter` / `champ_s_denial` | `strong` | 强档 (S) | 自适应随机博弈搜索 (0.6s) + 反制/封锁 BP |
+| `@random` | `RandomBot` | 随机 | 随机合法出招，用于冒烟验证 |
+| `@weak`（或 `@search`） | `CircusSearchBot` | 弱档 | 经典 Alpha-Beta 搜索（0.6s） |
+| `@mid`（或 `@adaptive_stochastic`） | `AdaptiveStochasticBot` | 中档 | 自适应随机博弈搜索（0.6s） |
+| `@strong`（或 `@Astra_bot`） | `AstraBot` | 强档 | 同场景采样与多回合推演（0.6s） |
 
 > **公平竞赛声明**：严禁查看、反编译、反汇编或逆向分析 `lib/circus-arena.jar` 中官方陪练 Bot 的实现代码。违规者取消比赛成绩。
 
@@ -84,13 +85,14 @@ public class MyChampionshipBot extends AbstractBot implements ChampionshipBot {
 | 文件 / 目录 | 说明 |
 |---|---|
 | `README.md` | 本文件（比赛概述与快速上手） |
+| `CHAMPIONSHIP_BOT_PROMPT.md` | AI 参赛者提示词 |
 | `RULES.md` | 完整比赛规则：BO3 BP、无畏自锁、配装校验、战斗机制与 0.6s 计时规则 |
 | `API_GUIDE.md` | Java 核心接口文档（`ChampionshipBot`、`ArenaEngine`、`Observation`、`Action` 等） |
 | `TemplateBot.java` | 最简合法冠军赛 Bot 模板 |
 | `MyChampionshipBot.java` | **交卷文件**（从此文件改起） |
 | `reference/` | **角色、技能与饰品数值参考包**（`heroes_and_skills.md`、`trinkets.md`、`game_data_reference.json`） |
-| `team/` | 空目录（无预设阵容），可自行放入两个 `.json` 用 `duel` 对打 |
-| `lib/circus-arena.jar` | 裁判引擎与官方陪练（仅编译字节码） |
+| `team/` | 空目录（无预设阵容），可自行放入两个 `.json` 用 `duel` 对打或挑战官方陪练 |
+| `lib/circus-arena.jar` | 裁判引擎与官方非冠军赛陪练（仅编译字节码） |
 | `bot/` | 官方中档神经陪练所需的模型权重文件（`.bin`） |
 | `java/resources/game_data.json` | 引擎静态规则数据（已移除预设阵容） |
 | `build.bat` / `build.ps1` / `build.sh` | 编译脚本 |

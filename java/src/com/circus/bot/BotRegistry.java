@@ -26,6 +26,7 @@ public final class BotRegistry {
     static {
         registerBuiltin("Astra_bot", AstraBot.class, AstraBot::new);
         registerBuiltin("adaptive_stochastic", AdaptiveStochasticBot.class, AdaptiveStochasticBot::new);
+        registerBuiltin("neural_rich", NeuralRichBot.class, NeuralRichBot::new);
         registerBuiltin("deepsets_neural", DeepSetsBot.class, DeepSetsBot::new);
         registerBuiltin("unit_neural_search", UnitNeuralSearchBot.class, UnitNeuralSearchBot::new);
         registerBuiltin("neural_search", NeuralSearchBot.class, NeuralSearchBot::new);
@@ -76,7 +77,10 @@ public final class BotRegistry {
         addBotOption(out, seenClasses, "Astra_bot", "[S 顶级] Astra_bot · 同场景采样与多回合推演",
                 AstraBot.class.getName(), "随机博弈搜索", "S");
 
-        // 2. 神经网络搜索 (Neural Search, 3x step cost)
+        // 2. 神经网络搜索 (Neural Search)
+        addBotOption(out, seenClasses, "neural_rich",
+                "[S 顶级] NeuralRichBot · 全信息76维神经价值+策略推演 (CPU 0.25s)",
+                NeuralRichBot.class.getName(), "神经网络搜索 (CPU轻量)", "S");
         addBotOption(out, seenClasses, "deepsets_neural",
                 "[A 强力] DeepSetsBot · 通用深度集合神经搜索 (3x步数)",
                 DeepSetsBot.class.getName(), "神经网络搜索 (每节点计3步)", "A");

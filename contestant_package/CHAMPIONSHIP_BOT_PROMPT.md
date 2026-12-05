@@ -32,9 +32,9 @@
 1. **限时 90 分钟，单步 0.6 秒硬超时**：
    - `chooseDraftAction` 与 `chooseAction` 均受 **600ms** 墙上时钟硬超时限制。
    - 超时、抛异常或返回非法动作会被裁判强制降级（战斗中随机英雄 `PASS`，BP 中随机合法选人），并记入 `TO`（超时次数）。请务必做好时间控制，确保在最终提交时 `TO=0`。
-2. **不提供任何预设阵容**：
-   - 本选手包没有任何官方或默认阵容配置。你必须自己阅读 `reference/` 中的英雄、技能与饰品数值，自行构思体系、BP 逻辑、站位与配装。
-   - 若你想用固定阵容测试战斗 AI，可以在 `team/` 目录下**自己造两个 `.json` 阵容**互相切磋（格式见 `team/README.md`）。
+2. **不提供任何预设阵容，也不提供官方 BP 陪练**：
+   - 本选手包没有任何官方或默认阵容配置，官方陪练均为**非冠军赛战斗 AI**（无 BP、无自带阵容）。
+   - 你必须自己阅读 `reference/` 中的英雄、技能与饰品数值，在 `team/` 下**自己造两个 `.json` 阵容**通过实验互相切磋或挑战官方陪练（格式见 `team/README.md`），自行摸索出合理的阵容体系与 BP 策略。
 3. **禁止查看或反编译官方陪练**：
    - 严禁反编译、反汇编、逆向或试图读取 `lib/circus-arena.jar` 中官方陪练 Bot 的实现代码。
 4. **禁止破坏引擎隔离**：
@@ -51,23 +51,24 @@
 # 编译 MyChampionshipBot.java
 .\build.bat
 
-# 1. 合法性与超时检查（必跑：分别与随机陪练、弱档陪练各打 1 场 BO3）
+# 1. 冠军赛接口与超时检查（必跑：与纯随机 champ_random 打 1 场 BO3）
 .\match.bat check MyChampionshipBot
 
-# 2. 查看全部官方陪练（随机 + 3 档：weak / mid / strong）
+# 2. 查看全部官方非冠军赛陪练（random / weak / mid / strong）
 .\match.bat list
 
-# 3. 冠军赛 BO3 陪练对战（自由指定对手、局数、并发线程数与录像数）
-.\match.bat champ MyChampionshipBot champ_random --matches 5 --workers 4
-.\match.bat champ MyChampionshipBot weak --matches 5 --workers 4
-.\match.bat champ MyChampionshipBot mid --matches 5 --workers 4
-.\match.bat champ MyChampionshipBot strong --matches 5 --workers 4
-
-# 4. 自己造两个阵容对打（在 team/ 下新建两个 .json，按 0.6s 预算测试战斗）
+# 3. 自己造两个阵容在 team/ 下互打，或挑战官方 3 档 + 随机战斗陪练（0.6s 预算）
 .\match.bat duel team_a team_b --matches 20 --workers 4 --replays 2
+.\match.bat duel team_a@MyChampionshipBot team_b@random --matches 20 --workers 4
+.\match.bat duel team_a@MyChampionshipBot team_b@weak --matches 20 --workers 4
+.\match.bat duel team_a@MyChampionshipBot team_b@mid --matches 20 --workers 4
+.\match.bat duel team_a@MyChampionshipBot team_b@strong --matches 20 --workers 4
+
+# 4. 冠军赛 BO3 自博弈 / 多版本互打（验证 BP + 配装 + 战斗完整流程）
+.\match.bat champ MyChampionshipBot MyChampionshipBot --matches 5 --workers 4
 ```
 
-> 也可以用 `.\match.bat champ` 让不同版本的 Bot 互相对打，或通过 `replays/*.json` 与 `tournaments/*.json` 分析每局细节、致死/心梗击杀与超时情况。
+> 可通过 `replays/*.json` 与 `tournaments/*.json` 分析每局细节、致死/心梗击杀与超时情况。
 
 ---
 
