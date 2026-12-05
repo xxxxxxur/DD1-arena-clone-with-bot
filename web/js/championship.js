@@ -213,8 +213,8 @@ export function createChampionshipController(ctx) {
       const url = `${window.location.origin}/?room=${encodeURIComponent(appState.roomId)}&seat=1`;
       try {
         await navigator.clipboard.writeText(url);
-        $("btn-draft-copy-p2").textContent = "✅ 已复制";
-        setTimeout(() => { $("btn-draft-copy-p2").textContent = "📋 复制链接"; }, 1600);
+        $("btn-draft-copy-p2").textContent = "已复制";
+        setTimeout(() => { $("btn-draft-copy-p2").textContent = "复制链接"; }, 1600);
       } catch {
         prompt("Player 2 Link:", url);
       }
@@ -266,7 +266,7 @@ export function createChampionshipController(ctx) {
 
     const runBtn = $("btn-run-lab");
     if (runBtn) {
-      runBtn.textContent = isChamp ? "🏆 运行冠军赛 BO3 锦标赛" : "🔥 运行无头锦标赛";
+      runBtn.textContent = isChamp ? "运行冠军赛 BO3 锦标赛" : "运行无头锦标赛";
     }
 
     if (isChamp) {
@@ -391,12 +391,12 @@ export function createChampionshipController(ctx) {
 
     if (!isPlayer) {
       $("draft-step-sub").textContent = appState.lang === "zh"
-        ? "🎬 冠军赛实时观战中 · 双方 Bot 同步 BP 决策"
-        : "🎬 Live Championship Spectate · Bots Drafting Simultaneously";
+        ? "冠军赛实时观战中 · 双方 Bot 同步 BP 决策"
+        : "Live Championship Spectate · Bots Drafting Simultaneously";
     } else if (mySubmitted) {
       $("draft-step-sub").textContent = appState.lang === "zh"
-        ? "✅ 你已锁定本阶段选择，正在等待对手锁定后同时揭示..."
-        : "✅ Locked in! Waiting for opponent to lock in for simultaneous reveal...";
+        ? "你已锁定本阶段选择，正在等待对手锁定后同时揭示..."
+        : "Locked in! Waiting for opponent to lock in for simultaneous reveal...";
     } else {
       const need = draft.step_required_count || 1;
       $("draft-step-sub").textContent = draft.step === "B1"
@@ -447,8 +447,8 @@ export function createChampionshipController(ctx) {
     const submitted = side === 0 ? draft.p0_submitted : draft.p1_submitted;
     const conn = side === 0 ? room.p0_connected : room.p1_connected;
     if (!conn) return appState.lang === "zh" ? "○ 等待加入..." : "○ Waiting...";
-    if (submitted) return appState.lang === "zh" ? "🔒 已锁定，等待揭示" : "🔒 Locked In";
-    return appState.lang === "zh" ? "⏳ 思考 BP 中..." : "⏳ Drafting...";
+    if (submitted) return appState.lang === "zh" ? "已锁定，等待揭示" : "Locked In";
+    return appState.lang === "zh" ? "思考 BP 中..." : "Drafting...";
   }
 
   function renderBo3Pips(container, score, sideCls) {
@@ -507,13 +507,13 @@ export function createChampionshipController(ctx) {
           <img class="ds-portrait" src="/api/portrait/${displayHid}/${variant}" alt="" />
           <div class="ds-info">
             <div class="ds-name">${heroName(displayHid)}</div>
-            <div class="ds-sub">${hid ? def.role : (myPendingHid ? "🔒 已锁定" : "待锁定")}</div>
+            <div class="ds-sub">${hid ? def.role : (myPendingHid ? "已锁定" : "待锁定")}</div>
           </div>
         `;
       } else {
         card.innerHTML = `
           <div class="ds-badge">${def.tag}</div>
-          <div class="ds-empty-icon">${oppHiddenLocked ? "🔒" : "?"}</div>
+          <div class="ds-empty-icon">${oppHiddenLocked ? "✓" : "?"}</div>
           <div class="ds-info">
             <div class="ds-name muted">${oppHiddenLocked ? "已锁定 · 等待揭示" : `${def.tag} ${def.role}`}</div>
             <div class="ds-sub">${isActiveSlot ? "当前阶段" : "等待选人"}</div>
@@ -538,12 +538,12 @@ export function createChampionshipController(ctx) {
         </div>
         <div class="ban-meta">
           <div class="ban-name">${heroName(displayBan)}</div>
-          <div class="ban-tag">${ban ? "B1 全局禁用" : (myPendingBan ? "🔒 已锁禁" : "待锁禁")}</div>
+          <div class="ban-tag">${ban ? "B1 全局禁用" : (myPendingBan ? "已锁禁" : "待锁禁")}</div>
         </div>
       `;
     } else {
       banEl.className = "draft-ban-slot" + (draft.step === "B1" ? " active-ban" : "");
-      banEl.innerHTML = `<span class="ban-empty">${banPending ? "🔒 已锁定禁用" : (draft.step === "B1" ? "⏳ 选择禁用英雄" : "—")}</span>`;
+      banEl.innerHTML = `<span class="ban-empty">${banPending ? "已锁定禁用" : (draft.step === "B1" ? "选择禁用英雄" : "—")}</span>`;
     }
 
     // Game 2 / Game 3 independent self-locked P1/P2 heroes
@@ -661,11 +661,11 @@ export function createChampionshipController(ctx) {
     lockBtn.disabled = !readyToSubmit;
     lockBtn.className = (isBan ? "btn-gold" : "btn-crimson") + " large";
     if (!canAct) {
-      lockBtn.textContent = appState.seat < 0 ? "🎬 观战中..." : "⏳ 等待揭示...";
+      lockBtn.textContent = appState.seat < 0 ? "观战中..." : "等待揭示...";
     } else if (isBan) {
-      lockBtn.textContent = `🚫 锁定禁用 (${champState.stagedHeroes.length}/${need})`;
+      lockBtn.textContent = `锁定禁用 (${champState.stagedHeroes.length}/${need})`;
     } else {
-      lockBtn.textContent = `⚔ 锁定选择 (${champState.stagedHeroes.length}/${need})`;
+      lockBtn.textContent = `锁定选择 (${champState.stagedHeroes.length}/${need})`;
     }
   }
 
@@ -680,7 +680,7 @@ export function createChampionshipController(ctx) {
       const winnerName = g.winner === 0 ? (room.p0_name || "P1") : (room.p1_name || "P2");
       item.innerHTML = `
         <span class="dh-game">GAME ${g.game_num}</span>
-        <span class="dh-win">🏆 ${winnerName} 胜 (${g.rounds}回合)</span>
+        <span class="dh-win">${winnerName} 胜 (${g.rounds}回合)</span>
         <span class="dh-bans">B1禁: ${heroName(g.team0_ban)} / ${heroName(g.team1_ban)}</span>
       `;
       bar.appendChild(item);
@@ -707,8 +707,8 @@ export function createChampionshipController(ctx) {
       <span class="csb-score"><b>${s0}</b> : <b>${s1}</b></span>
       <span class="csb-team p1">${room.p1_name || "P2"}</span>
       <span class="csb-game">第 ${d.series_game} 局</span>
-      ${bansHtml ? `<span class="csb-bans">🚫 ${bansHtml}</span>` : ""}
-      <span class="csb-budget">⏱ Bot 0.6s</span>
+      ${bansHtml ? `<span class="csb-bans">${bansHtml}</span>` : ""}
+      <span class="csb-budget">Bot 0.6s</span>
     `;
     bar.classList.remove("hidden");
   }
@@ -737,12 +737,12 @@ export function createChampionshipController(ctx) {
     if (isSeriesOver) {
       const winnerName = d.series_winner === 0 ? (room.p0_name || "P1") : (room.p1_name || "P2");
       titleEl.textContent = appState.lang === "zh"
-        ? `🏆 冠军诞生：${winnerName} (${s0}:${s1})`
-        : `🏆 CHAMPION: ${winnerName} (${s0}:${s1})`;
+        ? `冠军诞生：${winnerName} (${s0}:${s1})`
+        : `CHAMPION: ${winnerName} (${s0}:${s1})`;
       nextBtn?.classList.add("hidden");
       if (rematchBtn) {
         rematchBtn.classList.remove("hidden");
-        rematchBtn.textContent = "🏆 再来一场 BO3 冠军赛";
+        rematchBtn.textContent = "再来一场 BO3 冠军赛";
       }
     } else {
       const nextGameNum = (d.series_game || 1) + 1;
@@ -752,8 +752,8 @@ export function createChampionshipController(ctx) {
       if (nextBtn) {
         nextBtn.classList.remove("hidden");
         nextBtn.textContent = appState.lang === "zh"
-          ? `⚔ 进入第 ${nextGameNum} 局 BP（独立禁用本局 P1/P2）`
-          : `⚔ Start Game ${nextGameNum} Draft`;
+          ? `进入第 ${nextGameNum} 局 BP（独立禁用本局 P1/P2）`
+          : `Start Game ${nextGameNum} Draft`;
       }
       rematchBtn?.classList.add("hidden");
     }

@@ -169,6 +169,7 @@ export class ArenaRenderer {
     this.bwFadeMix = 0;
     this.bwFadeTarget = 0;
     this._printGrainPattern = this._buildPrintGrainPattern();
+    this._edgeErosionPattern = this._buildEdgeErosionPattern();
     this.screenBloodWipe = null; // Full-screen crimson blood splatter hiding hero -> corpse swap
     this.corpseSwapSplats = [];  // Localized expanding blood-splatter bursts directly over unit on corpse swap
     this.blockShieldFx = [];     // Reptilian scale-shield shimmer on BLOCKED hits
@@ -1414,6 +1415,7 @@ export class ArenaRenderer {
     this.bwFadeMix = 0;
     this.bwFadeTarget = 0;
     this._printGrainPattern = this._buildPrintGrainPattern();
+    this._edgeErosionPattern = this._buildEdgeErosionPattern();
     this.screenBloodWipe = null; // Full-screen crimson blood splatter hiding hero -> corpse swap
     this.corpseSwapSplats = [];  // Localized expanding blood-splatter bursts directly over unit on corpse swap
     this.blockShieldFx = [];     // Reptilian scale-shield shimmer on BLOCKED hits
@@ -2313,7 +2315,7 @@ export class ArenaRenderer {
       const title = this.lang === "zh" ? d.name_zh : d.name_en;
       const bark = this.lang === "zh" ? d.bark_zh : d.bark_en;
       this.banner = {
-        title: (d.is_virtue ? "✦ " : "☠ ") + title.toUpperCase() + (d.is_virtue ? " ✦" : " ☠"),
+        title: title.toUpperCase(),
         subtitle: bark,
         color: d.is_virtue ? "#ffe478" : "#ff4040",
         age: 0,
@@ -3492,8 +3494,58 @@ export class ArenaRenderer {
     const pScale = Math.max(0.25, this.vfx.bloodParticleScale ?? 1.0);
     const chest = this._resolveUnitAnchor(victimVis, "fxchest");
     const dirX = attackerVis ? (victimVis.x >= attackerVis.x ? 1 : -1) : (victimVis.isEnemy ? 1 : -1);
-    // 100% slider -> 136 droplets (2x original 68); 250% slider -> 340 droplets!
-    const count = Math.max(24, Math.min(360, Math.round(136 * pScale)));
+    // 1. Unique Deathblow high-speed backward arterial gush jets (drawn in "back" layer behind the black silhouette!)
+    // Very long, moderate directional cone spread (~40°), vivid crimson red for razor-sharp silhouette tension.
+    const gushCount = Math.max(14, Math.min(54, Math.round(28 * pScale)));
+    const baseBackAng = dirX > 0 ? -0.14 : (Math.PI + 0.14);
+    for (let i = 0; i < gushCount; i++) {
+      const z = 0.78 + Math.random() * 0.44;
+      // Moderate spread: centered cone with a few outer accent whips
+      const norm = (i + 0.5) / gushCount - 0.5; // -0.5 .. 0.5
+      const spread = norm * 0.62 + (Math.random() - 0.5) * 0.16; // ~±22° moderate cone
+      const ang = baseBackAng + spread;
+      const isPrimary = i % 3 !== 0;
+      const speed = ((isPrimary ? 1350 : 1850) + Math.random() * (isPrimary ? 1150 : 1350)) / z;
+      const originX = chest.x + dirX * (6 + Math.random() * 14) + (Math.random() - 0.5) * 14;
+      const originY = chest.y + (Math.random() - 0.5) * 52;
+      const initReach = (isPrimary ? 78 : 115) + Math.random() * 72;
+      const headX = originX + Math.cos(ang) * initReach;
+      const headY = originY + Math.sin(ang) * initReach;
+      const rCol = Math.round((isPrimary ? 198 : 225) + Math.random() * 30);
+      const gCol = Math.round(8 + Math.random() * 14);
+      const bCol = Math.round(14 + Math.random() * 16);
+
+      this.combatParticles.push({
+        kind: "deathblow_blood",
+        bloodClass: "gush",
+        highlight: true,
+        rgb: `${rCol}, ${gCol}, ${bCol}`,
+        tipRgb: `${Math.min(255, rCol + 26)}, ${Math.min(72, gCol + 24)}, ${Math.min(78, bCol + 20)}`,
+        x: headX,
+        y: headY,
+        tailX: originX,
+        tailY: originY,
+        ctrlX: (originX + headX) * 0.5,
+        ctrlY: (originY + headY) * 0.5,
+        bow: (Math.random() - 0.5) * 26,
+        maxLen: (isPrimary ? 340 : 460) + Math.random() * 190,
+        z,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed - (40 + Math.random() * 90),
+        gravity: (isPrimary ? 175 : 120) + Math.random() * 130,
+        drag: isPrimary ? 0.942 : 0.952,
+        r: ((isPrimary ? 4.4 : 2.5) + Math.random() * (isPrimary ? 3.8 : 1.9)) / z,
+        alpha: (isPrimary ? 0.88 : 0.78) + Math.random() * 0.12,
+        age: 0,
+        life: (isPrimary ? 0.92 : 0.74) + Math.random() * 0.58,
+        groundY: GROUND_Y + 999,
+        leaveDecal: false,
+        decalSizeMul: 1.0,
+      });
+    }
+
+    // 2. Supporting Deathblow crimson droplets, mist & micro-specks
+    const count = Math.max(24, Math.min(340, Math.round(112 * pScale)));
     const decalProb = Math.min(0.82, 0.72 / Math.max(1.0, Math.sqrt(pScale)));
     for (let i = 0; i < count; i++) {
       const z = 0.68 + Math.random() * 0.62;
@@ -3790,7 +3842,28 @@ export class ArenaRenderer {
       }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      if (p.kind === "blight") {
+      if (p.bloodClass === "gush") {
+        // Stretch ultra-long behind the high-speed head, then whip the tail forward cleanly as it ages
+        const dx = p.x - p.tailX;
+        const dy = p.y - p.tailY;
+        const dist = Math.hypot(dx, dy);
+        const ageFrac = Math.min(1, p.age / Math.max(0.05, p.life));
+        const allowedLen = p.maxLen * (1.0 - Math.pow(ageFrac, 1.9) * 0.72);
+        if (dist > allowedLen && dist > 1) {
+          const pull = (dist - allowedLen) / dist;
+          p.tailX += dx * pull;
+          p.tailY += dy * pull;
+        } else {
+          const catchup = Math.min(1, dt * (2.6 + ageFrac * 7.8));
+          p.tailX += dx * catchup;
+          p.tailY += dy * catchup;
+        }
+        const midX = (p.x + p.tailX) * 0.5;
+        const midY = (p.y + p.tailY) * 0.5;
+        const perpScale = dist > 1 ? (p.bow || 0) / dist : 0;
+        p.ctrlX = midX - dy * perpScale;
+        p.ctrlY = midY + dx * perpScale - ageFrac * 10;
+      } else if (p.kind === "blight") {
         p.x += Math.sin(p.age * 6.5 + (p.phase || 0)) * 18 * dt;
       } else if (p.vy > 0 && p.y >= p.groundY) {
         if (p.kind === "deathblow_blood") {
@@ -4038,11 +4111,15 @@ export class ArenaRenderer {
       this._drawDebutSpotlights(ctx);
     }
 
-    // 5. Floating poptexts with REAL Darkest Dungeon poptext_*.png icons!
+    // 5. Floating poptexts with REAL Darkest Dungeon poptext_*.png icons + lowered opacity & edge-erosion print texture!
     for (const p of this.poptexts) {
-      const a = Math.max(0, 1 - Math.max(0, (p.age - p.life * 0.65) / (p.life * 0.35)));
+      const fadeA = Math.max(0, 1 - Math.max(0, (p.age - p.life * 0.65) / (p.life * 0.35)));
+      const isNumericOnly = /^[+-]?\d+$/.test((p.text || "").trim());
+      const baseOpacity = isNumericOnly ? 0.84 : 0.72;
+      const a = fadeA * baseOpacity;
+      if (a <= 0.01) continue;
+
       ctx.save();
-      ctx.globalAlpha = a;
       ctx.font = `900 ${p.size}px "Dunkel", "Cinzel", "Georgia", "Microsoft YaHei", serif`;
       const iconImg = p.iconKey ? this._imgReady(p.iconKey) : null;
       const textW = ctx.measureText(p.text).width;
@@ -4052,22 +4129,74 @@ export class ArenaRenderer {
       const startX = p.x - totalW * 0.5;
 
       if (iconImg) {
+        ctx.globalAlpha = a;
         ctx.drawImage(iconImg, startX, p.y - iconW * 0.82, iconW, iconW);
       }
-      ctx.textAlign = "left";
-      ctx.lineJoin = "round";
-      // Hard letterpress ink offset shadow
-      ctx.fillStyle = "rgba(6, 2, 2, 0.88)";
-      ctx.fillText(p.text, startX + iconW + gap + 3, p.y + 4);
-      ctx.lineWidth = 6;
-      ctx.strokeStyle = p.stroke;
-      ctx.strokeText(p.text, startX + iconW + gap, p.y);
-      ctx.fillStyle = p.color;
-      ctx.fillText(p.text, startX + iconW + gap, p.y);
-      if (this._printGrainPattern) {
-        ctx.globalAlpha = a * 0.24;
-        ctx.fillStyle = this._printGrainPattern;
+
+      // Render poptext lettering into reusable offscreen stamp so destination-out edge erosion
+      // eats only the text perimeter without touching the combat stage behind it
+      if (typeof document !== "undefined" && this._edgeErosionPattern) {
+        if (!this._poptextStampCanvas) {
+          this._poptextStampCanvas = document.createElement("canvas");
+          this._poptextStampCanvas.width = 560;
+          this._poptextStampCanvas.height = 120;
+          this._poptextStampCtx = this._poptextStampCanvas.getContext("2d");
+        }
+        const pc = this._poptextStampCanvas;
+        const pg = this._poptextStampCtx;
+        const padX = 24;
+        const baseY = 78;
+        const drawW = Math.min(pc.width, Math.ceil(textW + padX * 2));
+        pg.clearRect(0, 0, drawW, pc.height);
+        pg.save();
+        pg.font = `900 ${p.size}px "Dunkel", "Cinzel", "Georgia", "Microsoft YaHei", serif`;
+        pg.textAlign = "left";
+        pg.lineJoin = "round";
+        // Hard letterpress ink offset shadow
+        pg.fillStyle = "rgba(6, 2, 2, 0.82)";
+        pg.fillText(p.text, padX + 3, baseY + 4);
+        pg.lineWidth = 6;
+        pg.strokeStyle = p.stroke;
+        pg.strokeText(p.text, padX, baseY);
+        pg.fillStyle = p.color;
+        pg.fillText(p.text, padX, baseY);
+        if (this._printGrainPattern) {
+          pg.save();
+          pg.globalAlpha = 0.28;
+          pg.fillStyle = this._printGrainPattern;
+          pg.fillText(p.text, padX, baseY);
+          pg.restore();
+        }
+        // Edge-hugging woodcut ink erosion along the outer perimeter of the poptext
+        pg.globalCompositeOperation = "destination-out";
+        pg.strokeStyle = this._edgeErosionPattern;
+        pg.lineWidth = isNumericOnly ? 3.8 : 5.2;
+        pg.globalAlpha = isNumericOnly ? 0.50 : 0.72;
+        pg.strokeText(p.text, padX, baseY);
+        pg.setLineDash([4, 3, 2, 4]);
+        pg.lineWidth = isNumericOnly ? 2.4 : 3.4;
+        pg.globalAlpha = isNumericOnly ? 0.36 : 0.56;
+        pg.strokeText(p.text, padX + 1, baseY - 1);
+        pg.restore();
+
+        ctx.globalAlpha = a;
+        ctx.drawImage(pc, 0, 0, drawW, pc.height, startX + iconW + gap - padX, p.y - baseY, drawW, pc.height);
+      } else {
+        ctx.globalAlpha = a;
+        ctx.textAlign = "left";
+        ctx.lineJoin = "round";
+        ctx.fillStyle = "rgba(6, 2, 2, 0.82)";
+        ctx.fillText(p.text, startX + iconW + gap + 3, p.y + 4);
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = p.stroke;
+        ctx.strokeText(p.text, startX + iconW + gap, p.y);
+        ctx.fillStyle = p.color;
         ctx.fillText(p.text, startX + iconW + gap, p.y);
+        if (this._printGrainPattern) {
+          ctx.globalAlpha = a * 0.28;
+          ctx.fillStyle = this._printGrainPattern;
+          ctx.fillText(p.text, startX + iconW + gap, p.y);
+        }
       }
       ctx.restore();
     }
@@ -4354,6 +4483,43 @@ export class ArenaRenderer {
     return this.ctx ? this.ctx.createPattern(c, "repeat") : g.createPattern(c, "repeat");
   }
 
+  _buildEdgeErosionPattern() {
+    if (typeof document === "undefined") return null;
+    const c = document.createElement("canvas");
+    c.width = 128;
+    c.height = 128;
+    const g = c.getContext("2d");
+    if (!g) return null;
+    g.clearRect(0, 0, 128, 128);
+    // Organic woodblock / acid-etched edge-erosion mask (used with destination-out along glyph perimeters)
+    let seed = 9187;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    // Irregular dry-brush gouges and notches
+    for (let i = 0; i < 190; i++) {
+      const px = rnd() * 128;
+      const py = rnd() * 128;
+      const rx = 1.1 + rnd() * 4.6;
+      const ry = 0.7 + rnd() * 2.8;
+      const ang = rnd() * Math.PI;
+      g.fillStyle = `rgba(0, 0, 0, ${(0.55 + rnd() * 0.45).toFixed(2)})`;
+      g.beginPath();
+      g.ellipse(px, py, rx, ry, ang, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Fine paper-fiber pitting speckles
+    for (let i = 0; i < 380; i++) {
+      const px = rnd() * 128;
+      const py = rnd() * 128;
+      const r = 0.6 + rnd() * 1.9;
+      g.fillStyle = `rgba(0, 0, 0, ${(0.45 + rnd() * 0.55).toFixed(2)})`;
+      g.fillRect(px, py, r, r);
+    }
+    return this.ctx ? this.ctx.createPattern(c, "repeat") : g.createPattern(c, "repeat");
+  }
+
   _drawPrintedTypography(ctx, text, opts = {}) {
     const fontSize = opts.fontSize || 104;
     const topCol = opts.topColor || "#f4e6c8";
@@ -4363,10 +4529,11 @@ export class ArenaRenderer {
     const stretchY = opts.stretchY ?? 1.56;
     const skewX = opts.skewX ?? -0.24; // Aggressive dramatic slant
     const dissolve = opts.dissolve ?? 0;
+    const edgeErosion = opts.edgeErosion ?? 0;
 
-    // Render into a reusable offscreen stamp when dissolving so destination-out ink erosion
-    // eats away ONLY the typography without touching the scene behind it!
-    if (dissolve > 0.005 && typeof document !== "undefined") {
+    // Render into a reusable offscreen stamp when applying edge erosion or dissolving
+    // so destination-out ink erosion eats away ONLY the typography without touching the scene behind it!
+    if ((dissolve > 0.005 || edgeErosion > 0.005) && typeof document !== "undefined") {
       if (!this._calloutStampCanvas) {
         this._calloutStampCanvas = document.createElement("canvas");
         this._calloutStampCanvas.width = 1680;
@@ -4378,31 +4545,99 @@ export class ArenaRenderer {
       sg.clearRect(0, 0, sc.width, sc.height);
       sg.save();
       sg.translate(sc.width * 0.5, sc.height * 0.5);
-      this._drawPrintedTypography(sg, text, { ...opts, dissolve: 0 });
+      this._drawPrintedTypography(sg, text, { ...opts, dissolve: 0, edgeErosion: 0 });
       sg.restore();
 
-      // Erode the lettering with organic ink-dissolve blotches (destination-out)
-      sg.save();
-      sg.globalCompositeOperation = "destination-out";
-      let seed = 4211 + text.length * 97;
-      const rnd = () => {
-        seed = (seed * 16807) % 2147483647;
-        return (seed - 1) / 2147483646;
-      };
-      const holeCount = Math.floor(28 + dissolve * 195);
-      for (let i = 0; i < holeCount; i++) {
-        const hx = 90 + rnd() * (sc.width - 180);
-        const hy = 30 + rnd() * (sc.height - 60);
-        const hr = (4 + rnd() * 18) * (0.35 + dissolve * 1.65);
-        sg.fillStyle = `rgba(0, 0, 0, ${(0.55 + dissolve * 0.45).toFixed(2)})`;
-        sg.beginPath();
-        sg.ellipse(hx, hy, hr * (0.7 + rnd() * 0.8), hr * (0.5 + rnd() * 0.7), rnd() * Math.PI, 0, Math.PI * 2);
-        sg.fill();
+      // 1. Permanent edge-hugging ink erosion along letter perimeters (woodcut / distressed print edges)
+      if (edgeErosion > 0.005 && this._edgeErosionPattern) {
+        sg.save();
+        sg.translate(sc.width * 0.5, sc.height * 0.5);
+        sg.transform(stretchX, -0.055, skewX, stretchY, 0, 0);
+        sg.font = `900 ${fontSize}px "Dunkel", "Impact", "Cinzel", "Arial Narrow", "Georgia", serif`;
+        sg.textAlign = "center";
+        sg.textBaseline = "middle";
+        sg.lineJoin = "round";
+        sg.globalCompositeOperation = "destination-out";
+
+        const chars = Array.from(text);
+        const widths = chars.map((ch) => sg.measureText(ch).width * 0.96);
+        const totalW = widths.reduce((a, b) => a + b, 0);
+        const baseStroke = opts.strokeWidth ?? 10;
+
+        let cursorX = -totalW * 0.5;
+        for (let i = 0; i < chars.length; i++) {
+          const ch = chars[i];
+          const cw = widths[i];
+          const chCenter = cursorX + cw * 0.5;
+          const isEdge = i === 0 || i === chars.length - 1 || ch === "!";
+          const yScale = isEdge ? 1.12 : (i % 2 === 0 ? 1.03 : 0.95);
+          const yOff = ((i * 37) % 5 - 2) * 2.2;
+          const rot = (((i * 53) % 7) - 3) * 0.012;
+
+          sg.save();
+          sg.translate(chCenter, yOff);
+          sg.rotate(rot);
+          sg.scale(1.0, yScale);
+
+          // Outer ragged perimeter bite
+          sg.strokeStyle = this._edgeErosionPattern;
+          sg.lineWidth = Math.max(8, baseStroke * (1.35 + edgeErosion * 0.95));
+          sg.globalAlpha = Math.min(1, 0.56 + edgeErosion * 0.38);
+          sg.strokeText(ch, 0, 0);
+
+          // Secondary broken/chipped edge pass for irregular hand-carved contour
+          sg.setLineDash([11, 7, 4, 8]);
+          sg.lineWidth = Math.max(5, baseStroke * (0.8 + edgeErosion * 0.55));
+          sg.globalAlpha = Math.min(1, 0.45 + edgeErosion * 0.40);
+          sg.strokeText(ch, 2.2, -1.8);
+          sg.restore();
+          cursorX += cw;
+        }
+
+        // Light dry-ink micro-chips scattered across the eroded stamp
+        let eSeed = 6131 + text.length * 131;
+        const eRnd = () => {
+          eSeed = (eSeed * 16807) % 2147483647;
+          return (eSeed - 1) / 2147483646;
+        };
+        const chipCount = Math.floor(42 + edgeErosion * 75);
+        for (let i = 0; i < chipCount; i++) {
+          const cx = (eRnd() - 0.5) * (totalW * 1.06);
+          const cy = (eRnd() - 0.5) * (fontSize * 1.15);
+          const rx = 1.5 + eRnd() * 6.5 * edgeErosion;
+          const ry = 1.0 + eRnd() * 4.2 * edgeErosion;
+          sg.fillStyle = `rgba(0, 0, 0, ${(0.35 + eRnd() * 0.5).toFixed(2)})`;
+          sg.beginPath();
+          sg.ellipse(cx, cy, rx, ry, eRnd() * Math.PI, 0, Math.PI * 2);
+          sg.fill();
+        }
+        sg.restore();
       }
-      sg.restore();
+
+      // 2. Fade-out dissolve blotches (destination-out)
+      if (dissolve > 0.005) {
+        sg.save();
+        sg.globalCompositeOperation = "destination-out";
+        let seed = 4211 + text.length * 97;
+        const rnd = () => {
+          seed = (seed * 16807) % 2147483647;
+          return (seed - 1) / 2147483646;
+        };
+        const holeCount = Math.floor(28 + dissolve * 195);
+        for (let i = 0; i < holeCount; i++) {
+          const hx = 90 + rnd() * (sc.width - 180);
+          const hy = 30 + rnd() * (sc.height - 60);
+          const hr = (4 + rnd() * 18) * (0.35 + dissolve * 1.65);
+          sg.fillStyle = `rgba(0, 0, 0, ${(0.55 + dissolve * 0.45).toFixed(2)})`;
+          sg.beginPath();
+          sg.ellipse(hx, hy, hr * (0.7 + rnd() * 0.8), hr * (0.5 + rnd() * 0.7), rnd() * Math.PI, 0, Math.PI * 2);
+          sg.fill();
+        }
+        sg.restore();
+      }
 
       ctx.save();
-      ctx.globalAlpha *= Math.max(0, 1 - Math.pow(dissolve, 1.85));
+      ctx.globalAlpha *= dissolve > 0.005 ? Math.max(0, 1 - Math.pow(dissolve, 1.85)) : 1;
       ctx.drawImage(sc, -sc.width * 0.5, -sc.height * 0.5);
       ctx.restore();
       return;
@@ -4535,7 +4770,7 @@ export class ArenaRenderer {
       const dissolveT = c.age > dissolveStart
         ? Math.min(1.0, (c.age - dissolveStart) / (c.life - dissolveStart))
         : 0;
-      const alpha = Math.min(1.0, stampT * 1.45);
+      const alpha = Math.min(0.62, stampT * 0.90);
       if (alpha <= 0.01 || dissolveT >= 0.99) continue;
 
       ctx.save();
@@ -4548,9 +4783,10 @@ export class ArenaRenderer {
         topColor: c.topColor,
         midColor: c.midColor,
         botColor: c.botColor,
-        strokeColor: "#ffffff",
+        strokeColor: "rgba(244, 232, 206, 0.88)",
         strokeWidth: 10,
-        grainAlpha: 0.44,
+        grainAlpha: 0.48,
+        edgeErosion: 0.88,
         dissolve: dissolveT,
       });
       ctx.restore();
@@ -4901,16 +5137,70 @@ export class ArenaRenderer {
   }
 
   _drawCombatParticles(ctx, layer = "front") {
-    const drawMistOnly = layer === "back";
+    const drawBackOnly = layer === "back";
     ctx.save();
     for (let i = 0; i < this.combatParticles.length; i++) {
       const p = this.combatParticles[i];
       const isMist = p.bloodClass === "mist";
-      if (drawMistOnly ? !isMist : isMist) continue;
-      const fadeStart = p.highlight ? 0.55 : 0.65;
+      const isGush = p.bloodClass === "gush";
+      const isBackParticle = isMist || isGush;
+      if (drawBackOnly ? !isBackParticle : isBackParticle) continue;
+      const fadeStart = isGush ? 0.42 : (p.highlight ? 0.55 : 0.65);
       const fade = Math.max(0, 1 - Math.max(0, (p.age - p.life * fadeStart) / (p.life * (1 - fadeStart))));
       const a = p.alpha * fade;
       if (a <= 0.01) continue;
+      if (isGush) {
+        // Unique Deathblow high-speed backward arterial gush ribbon (vivid crimson behind black silhouette)
+        const dx = p.x - p.tailX;
+        const dy = p.y - p.tailY;
+        const len = Math.hypot(dx, dy);
+        if (len < 3) continue;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const wHead = p.r * (0.85 + Math.min(0.6, len * 0.0014));
+        const wMid = p.r * 0.52;
+        const cx = p.ctrlX ?? (p.x + p.tailX) * 0.5;
+        const cy = p.ctrlY ?? (p.y + p.tailY) * 0.5;
+        const tipX = p.x + (dx / len) * (wHead * 2.2);
+        const tipY = p.y + (dy / len) * (wHead * 2.2);
+
+        const grad = ctx.createLinearGradient(p.tailX, p.tailY, tipX, tipY);
+        grad.addColorStop(0, `rgba(92, 4, 8, 0)`);
+        grad.addColorStop(0.22, `rgba(138, 8, 14, ${(a * 0.72).toFixed(3)})`);
+        grad.addColorStop(0.68, `rgba(${p.rgb || "212, 16, 22"}, ${a.toFixed(3)})`);
+        grad.addColorStop(1, `rgba(${p.tipRgb || "250, 38, 42"}, ${Math.min(1, a * 1.08).toFixed(3)})`);
+
+        ctx.save();
+        // Tapered curved arterial blood blade (needle-sharp tail -> thick surging body -> pointed leading spear)
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(p.tailX, p.tailY);
+        ctx.quadraticCurveTo(cx + nx * wMid, cy + ny * wMid, p.x + nx * wHead, p.y + ny * wHead);
+        ctx.lineTo(tipX, tipY);
+        ctx.lineTo(p.x - nx * wHead, p.y - ny * wHead);
+        ctx.quadraticCurveTo(cx - nx * wMid, cy - ny * wMid, p.tailX, p.tailY);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crisp scarlet inner spine highlight so overlapping jets stay distinct and razor-sharp
+        ctx.strokeStyle = `rgba(${p.tipRgb || "255, 48, 50"}, ${(a * 0.52).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1.0, p.r * 0.28);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(p.tailX + dx * 0.32, p.tailY + dy * 0.32);
+        ctx.quadraticCurveTo(cx, cy, tipX, tipY);
+        ctx.stroke();
+
+        // Detached trailing arterial droplets whipping off the tip
+        const drop1X = tipX + (dx / len) * (8 + p.r * 2.4);
+        const drop1Y = tipY + (dy / len) * (8 + p.r * 2.4);
+        ctx.fillStyle = `rgba(${p.tipRgb || "245, 32, 38"}, ${(a * 0.85).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(drop1X, drop1Y, Math.max(2.2, p.r * 1.25), Math.max(1.1, p.r * 0.36), Math.atan2(dy, dx), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
       if (p.kind === "blight") {
         ctx.fillStyle = `rgba(${p.rgb || "96, 184, 34"}, ${a.toFixed(3)})`;
         ctx.beginPath();

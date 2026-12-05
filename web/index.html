@@ -11,14 +11,13 @@
     <!-- Compact Gothic Top Control Strip -->
     <header id="topbar">
       <div class="brand">
-        <span class="brand-emblem">⚔</span>
         <span id="brand-title">THE BUTCHER'S CIRCUS</span>
         <span id="room-badge" class="room-badge hidden"></span>
       </div>
       <div class="top-controls">
-        <button id="btn-closeup" class="btn-iron active" title="Toggle Combat Close-Up Spotlight Camera">🎬 特写镜头: 开</button>
+        <button id="btn-closeup" class="btn-iron active" title="Toggle Combat Close-Up Spotlight Camera">特写镜头: 开</button>
         <div class="vfx-menu-wrap">
-          <button id="btn-vfx" class="btn-iron" title="Visual Effects Settings">⚙ 特效</button>
+          <button id="btn-vfx" class="btn-iron" title="Visual Effects Settings">特效</button>
           <div id="vfx-popover" class="vfx-popover hidden">
             <div class="vfx-popover-title" id="vfx-title">画面与特效设置</div>
             <label class="vfx-row"><input type="checkbox" data-vfx="postProcess" checked /><span data-zh="后处理总开关" data-en="Post-Processing">后处理总开关</span></label>
@@ -47,8 +46,8 @@
           <option value="novice">Novice / 新手角斗场</option>
         </select>
         <button id="btn-lang" class="btn-iron">中文 / EN</button>
-        <button id="btn-mute" class="btn-iron">🔊 Audio</button>
-        <button id="btn-lobby" class="btn-iron hidden">🎪 返回马戏团</button>
+        <button id="btn-mute" class="btn-iron">Audio</button>
+        <button id="btn-lobby" class="btn-iron hidden">返回马戏团</button>
       </div>
     </header>
 
@@ -74,7 +73,7 @@
         </button>
         <button class="dock-btn championship-featured" data-building="championship" title="冠军赛 · 三局两胜 BP 擂台">
           <img src="/api/game_asset/leagues/darkest_2.png" alt="" />
-          <span>🏆 冠军赛 (BO3 BP)</span>
+          <span>冠军赛 (BO3 BP)</span>
         </button>
         <button class="dock-btn" data-building="rankings" title="排行榜 · 无头 Bot 锦标赛 & 录像">
           <img src="/api/game_asset/campaign/town/buildings/rankings/rankings.town_button.png" alt="" />
@@ -111,8 +110,8 @@
             <div class="form-row">
               <label id="vsbot-budget-label">时间预算</label>
               <div class="lab-budget-tabs">
-                <button type="button" id="btn-vsbot-budget-time" class="lab-budget-tab active">⏱ 时间</button>
-                <button type="button" id="btn-vsbot-budget-steps" class="lab-budget-tab">👣 步数</button>
+                <button type="button" id="btn-vsbot-budget-time" class="lab-budget-tab active">时间</button>
+                <button type="button" id="btn-vsbot-budget-steps" class="lab-budget-tab">步数</button>
               </div>
               <input id="vsbot-budget" type="number" min="0.05" max="10" step="0.05" placeholder="默认 (0.25s)" />
             </div>
@@ -123,7 +122,7 @@
                 <span>保存玩家 vs Bot 调试回放（含搜索信息，存至 player_vs_bot_replays/）</span>
               </label>
             </div>
-            <button id="btn-start-vsbot" class="btn-crimson large full">⚔ 进入配队界面</button>
+            <button id="btn-start-vsbot" class="btn-crimson large full">进入配队界面</button>
           </div>
         </div>
       </div>
@@ -140,7 +139,7 @@
             </div>
           </div>
           <div class="dialog-body">
-            <button id="btn-create-pvp" class="btn-gold large full">🎭 创建双人对战房间</button>
+            <button id="btn-create-pvp" class="btn-gold large full">创建双人对战房间</button>
             <div class="divider"><span>或输入房间号加入</span></div>
             <div class="join-row">
               <input id="join-room-input" type="text" placeholder="CIRCUS-1234" />
@@ -163,12 +162,12 @@
           </div>
           <div class="dialog-body">
             <div class="lab-mode-tabs">
-              <button type="button" id="btn-lab-mode-std" class="lab-mode-tab active">⚔ 标准锦标赛 (固定阵容)</button>
-              <button type="button" id="btn-lab-mode-champ" class="lab-mode-tab">🏆 冠军赛锦标赛 (BO3 BP · 0.6s)</button>
+              <button type="button" id="btn-lab-mode-std" class="lab-mode-tab active">标准锦标赛 (固定阵容)</button>
+              <button type="button" id="btn-lab-mode-champ" class="lab-mode-tab">冠军赛锦标赛 (BO3 BP · 0.6s)</button>
             </div>
             <div class="lab-team-picker">
               <div class="lab-team-header">
-                <span>⚔ 参赛队伍与 Bot 配置 <span id="lab-team-summary" class="lab-team-summary"></span></span>
+                <span>参赛队伍与 Bot 配置 <span id="lab-team-summary" class="lab-team-summary"></span></span>
                 <div class="lab-team-actions">
                   <button type="button" id="btn-lab-select-all" class="btn-mini">全选</button>
                   <button type="button" id="btn-lab-select-classic" class="btn-mini">经典5队</button>
@@ -205,8 +204,8 @@
                 <div class="lab-budget-head">
                   <label for="lab-budget" id="lab-budget-label">时间预算 <span>(秒)</span></label>
                   <div class="lab-budget-tabs">
-                    <button type="button" id="btn-budget-time" class="lab-budget-tab active">⏱ 时间</button>
-                    <button type="button" id="btn-budget-steps" class="lab-budget-tab">👣 步数</button>
+                    <button type="button" id="btn-budget-time" class="lab-budget-tab active">时间</button>
+                    <button type="button" id="btn-budget-steps" class="lab-budget-tab">步数</button>
                   </div>
                 </div>
                 <input id="lab-budget" type="number" min="0.05" max="10" step="0.05" placeholder="默认 (0.25s)" />
@@ -218,9 +217,9 @@
                 <span>完成后自动打开报告 (--open)</span>
               </label>
               <div class="lab-action-btns">
-                <button id="btn-run-lab" class="btn-gold">🔥 运行无头锦标赛</button>
-                <button id="btn-open-report" class="btn-crimson hidden">📊 打开完整数据分析报告</button>
-                <button id="btn-report-center" class="btn-mini" onclick="window.open('/static/tournament_report.html','_blank')">📂 历史报告/导入</button>
+                <button id="btn-run-lab" class="btn-gold">运行无头锦标赛</button>
+                <button id="btn-open-report" class="btn-crimson hidden">打开完整数据分析报告</button>
+                <button id="btn-report-center" class="btn-mini" onclick="window.open('/static/tournament_report.html','_blank')">历史报告/导入</button>
               </div>
             </div>
             <div id="lab-progress-wrap" class="lab-progress-wrap hidden">
@@ -235,14 +234,14 @@
             <div id="lab-output" class="lab-output"></div>
             <div class="replay-box">
               <div class="replay-header">
-                <span>🎬 已保存对局录像</span>
+                <span>已保存对局录像</span>
                 <button id="btn-refresh-replays" class="btn-mini">↻ 刷新</button>
               </div>
               <div id="replay-list" class="replay-list"></div>
             </div>
             <div class="replay-box" style="margin-top:8px">
               <div class="replay-header">
-                <span>⚔ 玩家 vs Bot 录像</span>
+                <span>玩家 vs Bot 录像</span>
                 <button id="btn-refresh-pvb-replays" class="btn-mini">↻ 刷新</button>
               </div>
               <div id="pvb-replay-list" class="replay-list"></div>
@@ -266,8 +265,8 @@
             <div class="form-row">
               <label id="bvb-budget-mode-label">预算模式</label>
               <div class="lab-budget-tabs">
-                <button type="button" id="btn-bvb-budget-time" class="lab-budget-tab active">⏱ 时间</button>
-                <button type="button" id="btn-bvb-budget-steps" class="lab-budget-tab">👣 步数</button>
+                <button type="button" id="btn-bvb-budget-time" class="lab-budget-tab active">时间</button>
+                <button type="button" id="btn-bvb-budget-steps" class="lab-budget-tab">步数</button>
               </div>
             </div>
             <div class="form-row">
@@ -289,7 +288,7 @@
               <input id="bvb-budget1" type="number" min="0.05" max="10" step="0.05" placeholder="时间 默认0.25s" style="max-width: 145px;" />
             </div>
             <div class="s-tier-compare-slot"></div>
-            <button id="btn-start-bvb" class="btn-crimson large full">🤖 进入角斗场观战</button>
+            <button id="btn-start-bvb" class="btn-crimson large full">进入角斗场观战</button>
           </div>
         </div>
       </div>
@@ -301,7 +300,7 @@
           <div class="dialog-header champ-modal-header">
             <img src="/api/game_asset/leagues/darkest_2.png" alt="" />
             <div>
-              <h2>🏆 屠夫马戏团冠军赛 · CHAMPIONSHIP BO3</h2>
+              <h2>屠夫马戏团冠军赛 · CHAMPIONSHIP BO3</h2>
               <p>三局两胜擂台 BP 赛制 · P1 选1 → B1 全局禁1 → P2 选1 → P3 选2 · 第2/3局独立禁用己方前局 P1/P2</p>
             </div>
           </div>
@@ -314,10 +313,10 @@
             </div>
 
             <div class="champ-mode-tabs">
-              <button type="button" class="champ-tab active" data-champ-tab="vs_bot">⚔ 单人挑战 Bot</button>
-              <button type="button" class="champ-tab" data-champ-tab="pvp">🎭 双人本地 PvP</button>
-              <button type="button" class="champ-tab" data-champ-tab="bot_vs_bot">🤖 Bot 实况观战</button>
-              <button type="button" class="champ-tab" data-champ-tab="tournament">📊 冠军赛锦标赛</button>
+              <button type="button" class="champ-tab active" data-champ-tab="vs_bot">单人挑战 Bot</button>
+              <button type="button" class="champ-tab" data-champ-tab="pvp">双人本地 PvP</button>
+              <button type="button" class="champ-tab" data-champ-tab="bot_vs_bot">Bot 实况观战</button>
+              <button type="button" class="champ-tab" data-champ-tab="tournament">冠军赛锦标赛</button>
             </div>
 
             <!-- Panel 1: vs Bot -->
@@ -334,13 +333,13 @@
                   <span>保存玩家 vs Bot 调试回放（含搜索信息，存至 player_vs_bot_replays/）</span>
                 </label>
               </div>
-              <button id="btn-start-champ-vsbot" class="btn-crimson large full">🏆 进入冠军赛 BP 擂台</button>
+              <button id="btn-start-champ-vsbot" class="btn-crimson large full">进入冠军赛 BP 擂台</button>
             </div>
 
             <!-- Panel 2: PvP -->
             <div id="champ-panel-pvp" class="champ-panel hidden">
               <p class="champ-hint">创建双人 BO3 冠军赛房间，双方在独立窗口同时盲选/盲禁，揭示后同步进入配装与角斗场！</p>
-              <button id="btn-create-champ-pvp" class="btn-gold large full">🎭 创建双人冠军赛房间</button>
+              <button id="btn-create-champ-pvp" class="btn-gold large full">创建双人冠军赛房间</button>
               <div class="divider"><span>或输入房间号加入</span></div>
               <div class="join-row">
                 <input id="champ-join-room-input" type="text" placeholder="CIRCUS-1234" />
@@ -358,13 +357,13 @@
                 <label>红方 P2 Bot</label>
                 <select id="champ-bvb-bot1"></select>
               </div>
-              <button id="btn-start-champ-bvb" class="btn-crimson large full">🎬 开启 BO3 BP 实况观战</button>
+              <button id="btn-start-champ-bvb" class="btn-crimson large full">开启 BO3 BP 实况观战</button>
             </div>
 
             <!-- Panel 4: Headless Championship Tournament -->
             <div id="champ-panel-tournament" class="champ-panel hidden">
               <p class="champ-hint">在无头多核锦标赛引擎中让 6 位冠军赛 Bot（3 档算法 × 2 种 BP 策略，统一 0.6s 超时）自动执行 BO3 循环赛并生成 ELO 报告！</p>
-              <button id="btn-open-champ-tournament" class="btn-gold large full">🔥 前往冠军赛无头锦标赛</button>
+              <button id="btn-open-champ-tournament" class="btn-gold large full">前往冠军赛无头锦标赛</button>
             </div>
           </div>
         </div>
@@ -398,8 +397,8 @@
             </div>
             <div id="draft-pvp-bar" class="draft-pvp-bar hidden">
               <span id="draft-room-code" class="code-pill"></span>
-              <button id="btn-draft-open-p2" class="btn-mini btn-gold-mini">🪟 打开 P2 窗口</button>
-              <button id="btn-draft-copy-p2" class="btn-mini">📋 复制链接</button>
+              <button id="btn-draft-open-p2" class="btn-mini btn-gold-mini">打开 P2 窗口</button>
+              <button id="btn-draft-copy-p2" class="btn-mini">复制链接</button>
             </div>
           </div>
 
@@ -422,16 +421,16 @@
           <!-- Left Side: Team 0 Compact Picks, B1 Ban, Self-Locks -->
           <aside class="draft-side p0">
             <div class="draft-side-head">
-              <span>⚔ 蓝方 · BLUE</span>
+              <span>蓝方 · BLUE</span>
               <span id="draft-p0-tag" class="draft-you-badge hidden">YOU</span>
             </div>
             <div id="draft-p0-slots" class="draft-slots"></div>
             <div class="draft-ban-section">
-              <div class="draft-mini-label">🚫 B1 全局禁用</div>
+              <div class="draft-mini-label">B1 全局禁用</div>
               <div id="draft-p0-ban" class="draft-ban-slot"></div>
             </div>
             <div id="draft-p0-locks-wrap" class="draft-locks-section hidden">
-              <div class="draft-mini-label">🔒 历史 P1/P2 独立禁用</div>
+              <div class="draft-mini-label">历史 P1/P2 独立禁用</div>
               <div id="draft-p0-locks" class="draft-locks-list"></div>
             </div>
           </aside>
@@ -453,7 +452,7 @@
               <div id="draft-hover-info" class="draft-hover-info">将鼠标移至英雄立绘查看属性，点击选择</div>
               <div class="draft-action-group">
                 <div id="draft-staged-preview" class="draft-staged-preview"></div>
-                <button id="btn-draft-lock" class="btn-crimson large" disabled>⚔ 锁定选择</button>
+                <button id="btn-draft-lock" class="btn-crimson large" disabled>锁定选择</button>
               </div>
             </div>
           </section>
@@ -462,15 +461,15 @@
           <aside class="draft-side p1">
             <div class="draft-side-head">
               <span id="draft-p1-tag" class="draft-you-badge hidden">YOU</span>
-              <span>CRIMSON · 红方 ⚔</span>
+              <span>CRIMSON · 红方</span>
             </div>
             <div id="draft-p1-slots" class="draft-slots"></div>
             <div class="draft-ban-section">
-              <div class="draft-mini-label">🚫 B1 全局禁用</div>
+              <div class="draft-mini-label">B1 全局禁用</div>
               <div id="draft-p1-ban" class="draft-ban-slot"></div>
             </div>
             <div id="draft-p1-locks-wrap" class="draft-locks-section hidden">
-              <div class="draft-mini-label">🔒 历史 P1/P2 独立禁用</div>
+              <div class="draft-mini-label">历史 P1/P2 独立禁用</div>
               <div id="draft-p1-locks" class="draft-locks-list"></div>
             </div>
           </aside>
@@ -502,7 +501,7 @@
           <div class="setup-loadout-deck">
             <div class="setup-skills-section">
               <div class="sheet-title-row">
-                <span>⚔ 战斗技能 (点击图标查看详情 / 双击快捷装卸)</span>
+                <span>战斗技能 (点击图标查看详情 / 双击快捷装卸)</span>
                 <span id="skill-equipped-count" class="skill-count-pill">4 / 4</span>
               </div>
               <div id="skill-picker" class="skill-icon-strip"></div>
@@ -511,7 +510,7 @@
 
             <div class="setup-trinkets-section">
               <div class="sheet-title-row">
-                <span>💎 马戏团饰品 (装备 2 件)</span>
+                <span>马戏团饰品 (装备 2 件)</span>
                 <div id="equipped-trinkets" class="equipped-trinkets inline"></div>
                 <input id="trinket-search" type="text" placeholder="搜索饰品 / Search..." />
               </div>
@@ -543,7 +542,7 @@
 
           <!-- Championship Opponent Drafted Lineup (no trinkets/skills revealed) -->
           <div id="setup-enemy-draft-box" class="setup-enemy-draft-box hidden">
-            <div class="sed-head">👁 敌方本局阵容 (不含技能/饰品)</div>
+            <div class="sed-head">敌方本局阵容 (不含技能/饰品)</div>
             <div id="setup-enemy-draft-list" class="sed-list"></div>
           </div>
 
@@ -552,14 +551,14 @@
             <div class="conn-status" id="invite-seat-status">等待准备...</div>
             <div id="pvp-invite-controls" class="pvp-invite-controls hidden">
               <div class="room-code-row">房间号: <span id="invite-room-code" class="code-pill"></span></div>
-              <button id="btn-open-p2" class="btn-gold full">🪟 一键打开玩家 2 窗口 (双开)</button>
-              <button id="btn-copy-p2" class="btn-iron full">📋 复制玩家 2 链接</button>
+              <button id="btn-open-p2" class="btn-gold full">一键打开玩家 2 窗口 (双开)</button>
+              <button id="btn-copy-p2" class="btn-iron full">复制玩家 2 链接</button>
             </div>
           </div>
 
           <div class="setup-presets-box">
             <div class="presets-head">
-              <span>📜 队伍预设 / Party Builder</span>
+              <span>队伍预设 / Party Builder</span>
               <button id="btn-toggle-builder" class="btn-mini">展开全部</button>
             </div>
             <div id="party-builder-list" class="party-builder-list"></div>
@@ -567,7 +566,7 @@
 
           <div class="lockin-box">
             <div id="ready-status" class="ready-status"></div>
-            <button id="btn-lock-in" class="btn-crimson large full">🔥 锁定阵容，步入角斗场！</button>
+            <button id="btn-lock-in" class="btn-crimson large full">锁定阵容，步入角斗场！</button>
           </div>
         </aside>
       </div>
@@ -577,12 +576,12 @@
     <main id="view-combat" class="view">
       <!-- Spectator / Replay Control Strip -->
       <div id="spectate-bar" class="spectate-bar hidden">
-        <span id="spectate-label">🎬 SPECTATE MODE</span>
-        <button id="btn-pause" class="btn-iron">⏸ Pause</button>
+        <span id="spectate-label">SPECTATE MODE</span>
+        <button id="btn-pause" class="btn-iron">Pause</button>
         <button class="btn-iron speed-btn active" data-speed="1">1x</button>
         <button class="btn-iron speed-btn" data-speed="2">2x</button>
         <button class="btn-iron speed-btn" data-speed="3.5">3.5x</button>
-        <button id="btn-search-console" class="btn-iron" title="显示/隐藏 AI 搜索控制台">🖥 控制台</button>
+        <button id="btn-search-console" class="btn-iron" title="显示/隐藏 AI 搜索控制台">控制台</button>
       </div>
 
       <!-- Upper 720px Arena Stage Canvas -->
@@ -590,7 +589,7 @@
         <canvas id="arena-canvas"></canvas>
         <div id="bot-search-console" class="bot-search-console hidden">
           <div class="bsc-head">
-            <span id="bsc-title">🖥 搜索控制台</span>
+            <span id="bsc-title">搜索控制台</span>
             <button id="btn-bsc-close" class="bsc-close" title="关闭">✕</button>
           </div>
           <div id="bsc-body" class="bsc-body">等待 AI 行动...</div>
@@ -663,7 +662,7 @@
             <!-- Collapsible Floating Combat Log above Enemy Panel (does not cover trinkets/resistances) -->
             <div id="combat-log-drawer" class="combat-log-drawer collapsed">
               <div class="combat-log-head">
-                <span>📜 竞技场战报 / Combat Log</span>
+                <span>竞技场战报 / Combat Log</span>
                 <button id="btn-close-log" class="btn-mini">✕</button>
               </div>
               <div id="combat-log" class="combat-log"></div>
@@ -693,7 +692,7 @@
           <aside id="hud-side-right" class="hud-side-wing mirrored">
             <div class="hud-wing-bg"></div>
             <div class="hud-wing-controls right">
-              <button id="btn-toggle-log" class="log-toggle-btn">📜 战报</button>
+              <button id="btn-toggle-log" class="log-toggle-btn">战报</button>
             </div>
           </aside>
         </div>
@@ -720,7 +719,7 @@
           <footer class="poster-footer">
             <div id="results-stats" class="poster-stats-band"></div>
             <div class="modal-actions poster-actions">
-              <button id="btn-next-game" class="btn-gold large hidden">⚔ 进入下一局 BP</button>
+              <button id="btn-next-game" class="btn-gold large hidden">进入下一局 BP</button>
               <button id="btn-rematch" class="btn-crimson large">再来一局 / Rematch</button>
               <button id="btn-results-lobby" class="btn-gold large">返回马戏团 / Circus Hub</button>
             </div>

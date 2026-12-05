@@ -828,6 +828,9 @@ public final class ArenaEngine {
         }
 
         boolean isBeginTurn = "BEGIN_TURN".equals(action.kind);
+        if (validate && !isBeginTurn && !"SKILL".equals(action.kind) && !"MOVE".equals(action.kind) && !"PASS".equals(action.kind)) {
+            throw new IllegalArgumentException("Unknown action kind: " + action.kind);
+        }
         boolean isFreeActionContinuation = state.lockedActorUid != null && state.lockedActorUid.equals(actor.uid);
         if (isBeginTurn && isFreeActionContinuation) {
             throw new IllegalArgumentException("Turn is already activated for " + actor.uid);
