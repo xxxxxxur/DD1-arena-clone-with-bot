@@ -4,7 +4,7 @@ import com.circus.bot.BotContext;
 import com.circus.championship.ChampionshipBotBase;
 
 /**
- * Championship Bot #2: S-Tier (AdaptiveStochasticBot, 0.6s) + Control & Denial BP Strategy.
+ * Championship Bot #2: S-Tier (AdaptiveStochasticBot, 0.25s) + Control & Denial BP Strategy.
  */
 public final class GrandmasterDenialBot extends ChampionshipBotBase {
     public GrandmasterDenialBot(BotContext ctx) {

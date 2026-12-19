@@ -25,7 +25,7 @@ resolve_duel_spec() {
 
 case "$MODE" in
   list)
-    echo "=== 官方陪练 Bot（非冠军赛战斗 AI，无 BP、无预设阵容，0.6s 预算）==="
+    echo "=== 官方陪练 Bot（非冠军赛战斗 AI，无 BP、无预设阵容，0.25s 预算）==="
     echo "  搭配自建 team/*.json 使用: ./match.sh duel team_a@MyChampionshipBot team_b@<陪练>"
     echo "  @random                          - 随机陪练（RandomBot，随机出招）"
     echo "  @weak   (或 @search)             - 弱档陪练（CircusSearchBot，经典 Alpha-Beta 搜索）"
@@ -40,7 +40,7 @@ case "$MODE" in
     "$ROOT/build.sh"
     BOT="${1:-MyChampionshipBot}"
     shift || true
-    echo "[1/1] 冠军赛接口与超时检查: $BOT vs champ_random (1 BO3, 0.6s 硬超时)..."
+    echo "[1/1] 冠军赛接口与超时检查: $BOT vs champ_random (1 BO3, 0.25s 硬超时)..."
     java -Dcircus.root="$ROOT" -cp "$CP" com.circus.Main --tournament --championship --bots "$BOT,champ_random" --matches 1 --workers 1 --replays 1 "$@"
     echo "[OK] 检查完成。请确认以上输出中 TO (超时次数) 为 0。"
     ;;
@@ -56,7 +56,7 @@ case "$MODE" in
     S1="$(resolve_duel_spec "${1:?Missing teamA}")"
     S2="$(resolve_duel_spec "${2:?Missing teamB}")"
     shift 2
-    java -Dcircus.root="$ROOT" -cp "$CP" com.circus.Main --tournament --bots "$S1,$S2" --budget 0.6 "$@"
+    java -Dcircus.root="$ROOT" -cp "$CP" com.circus.Main --tournament --bots "$S1,$S2" --budget 0.25 "$@"
     ;;
   *)
     echo "用法:"

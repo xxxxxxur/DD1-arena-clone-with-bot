@@ -78,9 +78,11 @@ public final class RichDeepSetsNet {
         return d * h1 + h1 + headIn * h2 + h2 + h2;
     }
 
-    /** Per-thread zero-allocation inference context with incremental slot caching. */
+    /** Per-thread zero-allocation inference context with incremental slot caching and flat contiguous weights. */
     public final class Evaluator {
         public final RichPositionEncoder encoder = new RichPositionEncoder();
+        private final float[] encFlat;
+        private final float[] headFlat;
         private final float[][] lastRows = new float[8][d];
         private final float[][] embeddings = new float[8][h1];
         private final float[][] sum = new float[2][h1];
@@ -90,6 +92,10 @@ public final class RichDeepSetsNet {
         private final float[] headInput = new float[headIn];
 
         public Evaluator() {
+            this.encFlat = new float[d * h1];
+            for (int i = 0; i < d; i++) System.arraycopy(enc[i], 0, encFlat, i * h1, h1);
+            this.headFlat = new float[headIn * h2];
+            for (int i = 0; i < headIn; i++) System.arraycopy(head[i], 0, headFlat, i * h2, h2);
             for (int i = 0; i < 8; i++) Arrays.fill(lastRows[i], Float.NaN);
         }
 
@@ -108,6 +114,7 @@ public final class RichDeepSetsNet {
         /** Evaluate already-encoded rows + global (with incremental slot caching). */
         public float evaluateEncodedTeam0Logit(float[][] rows, float[] global) {
             float base = 0f;
+            final int h = h1;
             for (int side = 0; side < 2; side++) {
                 float[] sideSum = sum[side];
                 float[] sideMax = max[side];
@@ -122,14 +129,14 @@ public final class RichDeepSetsNet {
                     base += sideSign * (0.90f + 0.75f * x[7] - 0.50f * x[12]);
                     float[] emb = embeddings[slot];
                     if (!Arrays.equals(x, lastRows[slot])) {
-                        dense(x, enc, encBias, hidden1, h1);
-                        for (int j = 0; j < h1; j++) {
+                        denseFlat(x, encFlat, encBias, hidden1, h);
+                        for (int j = 0; j < h; j++) {
                             float v = hidden1[j];
                             emb[j] = v > 0f ? v : 0f;
                         }
                         System.arraycopy(x, 0, lastRows[slot], 0, d);
                     }
-                    for (int j = 0; j < h1; j++) {
+                    for (int j = 0; j < h; j++) {
                         float v = emb[j];
                         sideSum[j] += v;
                         if (v > sideMax[j]) sideMax[j] = v;
@@ -151,7 +158,7 @@ public final class RichDeepSetsNet {
                 headInput[j + 2 * h1] = oppMax[j];
             }
             RichPositionEncoder.fillGlobalView(global, side, headInput, 3 * h1);
-            dense(headInput, head, headBias, hidden2, h2);
+            denseFlat(headInput, headFlat, headBias, hidden2, h2);
             float res = 0f;
             for (int j = 0; j < h2; j++) {
                 float v = hidden2[j];
@@ -163,6 +170,18 @@ public final class RichDeepSetsNet {
 
     public Evaluator newEvaluator() {
         return new Evaluator();
+    }
+
+    static void denseFlat(float[] x, float[] wFlat, float[] b, float[] out, int cols) {
+        System.arraycopy(b, 0, out, 0, cols);
+        for (int i = 0, len = x.length; i < len; i++) {
+            float val = x[i];
+            if (val == 0f) continue;
+            int off = i * cols;
+            for (int j = 0; j < cols; j++) {
+                out[j] += val * wFlat[off + j];
+            }
+        }
     }
 
     static void dense(float[] x, float[][] w, float[] b, float[] out, int cols) {

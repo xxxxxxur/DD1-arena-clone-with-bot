@@ -19,8 +19,8 @@ import java.util.*;
  *      control), bans global S-tier threats, and completes resilient anti-burst / sustain comps.
  * 2. Meta-informed 4-hero rank sorting & loadout builder (harvested from TeamConfigStore + GameData,
  *    always validated via {@link ArenaEngine#validateTeamConfig}).
- * 3. Unified 0.6s wall-clock combat budget (internal search budget set to 0.55s with step-budget
- *    disabled so the bot uses the full wall-clock allocation safely under the 600ms hard timeout).
+ * 3. Unified 0.25s wall-clock combat budget (internal search budget set to 0.21s with step-budget
+ *    disabled so the bot uses the full wall-clock allocation safely under the 250ms hard timeout).
  */
 public abstract class ChampionshipBotBase extends AbstractBot implements ChampionshipBot {
 
@@ -57,8 +57,8 @@ public abstract class ChampionshipBotBase extends AbstractBot implements Champio
         }
     }
 
-    /** Internal search budget (540ms) leaving 60ms headroom under the 600ms hard timeout. */
-    private static final double INTERNAL_SEARCH_BUDGET_SEC = 0.54;
+    /** Internal search budget (210ms) leaving 40ms headroom under the 250ms hard timeout. */
+    private static final double INTERNAL_SEARCH_BUDGET_SEC = 0.21;
 
     // Base hero power & archetype metadata for smart BP reasoning
     private static final Map<String, Double> COUNTER_BASE_VALUE = Map.ofEntries(

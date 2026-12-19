@@ -9,12 +9,12 @@ import java.util.*;
 import java.util.concurrent.*;
 
 /**
- * Enforces the unified 0.6s (600ms) wall-clock timeout for Championship bots.
+ * Enforces the unified 0.25s (250ms) wall-clock timeout for Championship bots.
  *
  * Rules:
  * - Bots run against an isolated {@code engine.cloneEngine()} copy so a timed-out worker thread
  *   can never race with or corrupt the live match engine.
- * - If a bot fails to return within {@code timeoutMs} (600ms) or throws an exception,
+ * - If a bot fails to return within {@code timeoutMs} (250ms) or throws an exception,
  *   we immediately select a random selectable hero and execute {@code PASS} (skip turn).
  * - Human players are never subject to this timeout.
  */
@@ -40,6 +40,9 @@ public final class ChampionshipTimeoutExecutor {
     ) {
         long t0 = System.nanoTime();
         ArenaEngine isolatedCopy = liveEngine != null ? liveEngine.cloneEngine() : null;
+        if (isolatedCopy != null) {
+            isolatedCopy.rng.reseed(ThreadLocalRandom.current().nextLong());
+        }
 
         Future<Action> future = POOL.submit(() -> bot.chooseAction(obs, isolatedCopy));
         try {
@@ -89,7 +92,7 @@ public final class ChampionshipTimeoutExecutor {
     }
 
     /**
-     * Executes a Championship Bot's BP draft decision with a 0.6s timeout.
+     * Executes a Championship Bot's BP draft decision with a 0.25s timeout.
      * On timeout, falls back to random legal heroes.
      */
     public static List<String> chooseDraftWithTimeout(

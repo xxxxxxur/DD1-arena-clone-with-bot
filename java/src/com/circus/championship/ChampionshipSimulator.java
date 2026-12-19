@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Headless Best-of-3 (BO3) Championship Tournament Engine.
  *
  * Each series runs full P1 -> B1 -> P2 -> P3 simultaneous BP (with Game 2 & 3 fearless self-locking
- * of previous P1/P2 picks), automatic loadout construction, and 0.6s-timeout-enforced combat
+ * of previous P1/P2 picks), automatic loadout construction, and 0.25s-timeout-enforced combat
  * (on timeout, a random selectable hero executes PASS).
  */
 public final class ChampionshipSimulator {
@@ -118,7 +118,7 @@ public final class ChampionshipSimulator {
                 TeamConfig cfg1 = bot1.buildLoadout(draft.getPicks(1), draft.snapshotFor(1), 1, gameSeed + 17);
                 draft.enterCombat();
 
-                // 3. Run combat with strict 0.6s bot timeout (timeout -> random hero PASS)
+                // 3. Run combat with strict 0.25s bot timeout (timeout -> random hero PASS)
                 ArenaEngine engine = new ArenaEngine(cfg0, cfg1, gameSeed, maxRounds);
                 bot0.onMatchStart(0, gameSeed);
                 bot1.onMatchStart(1, gameSeed);

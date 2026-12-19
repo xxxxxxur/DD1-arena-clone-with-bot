@@ -10,9 +10,9 @@
 
 | 方法 | 说明 |
 |---|---|
-| `List<String> chooseDraftAction(DraftSnapshot snapshot, int seat, long seed)` | BP 决策：`P1/B1/P2` 返回 1 个英雄 ID，`P3` 返回 2 个不重复英雄 ID，必须全部在 `snapshot.legalHeroes()` 中。限时 0.6s。 |
+| `List<String> chooseDraftAction(DraftSnapshot snapshot, int seat, long seed)` | BP 决策：`P1/B1/P2` 返回 1 个英雄 ID，`P3` 返回 2 个不重复英雄 ID，必须全部在 `snapshot.legalHeroes()` 中。限时 0.25s。 |
 | `TeamConfig buildLoadout(List<String> pickedHeroes, DraftSnapshot snapshot, int seat, long seed)` | 将 4 名已选英雄排定 1~4 号位，并配置合法技能与饰品。 |
-| `Action chooseAction(Observation obs, ArenaEngine engine)` | 战斗决策：从 `obs.legalActions` 中返回一个合法动作。限时 0.6s。 |
+| `Action chooseAction(Observation obs, ArenaEngine engine)` | 战斗决策：从 `obs.legalActions` 中返回一个合法动作。限时 0.25s。 |
 | `void onMatchStart(int teamId, long seed)` | 可选生命周期钩子：每小局战斗开始时调用。 |
 | `void onMatchEnd(Integer winner, String reason)` | 可选生命周期钩子：每小局战斗结束时调用。 |
 

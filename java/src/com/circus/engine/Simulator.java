@@ -280,7 +280,9 @@ public final class Simulator {
             Bot bot = (active == 0) ? bot0 : bot1;
             Observation obs = bot.requiresUnitObservations()
                     ? engine.getObservation(active) : engine.getActionObservation(active);
-            Action action = bot.chooseAction(obs, engine);
+            ArenaEngine botView = engine.cloneEngine();
+            botView.rng.reseed(ThreadLocalRandom.current().nextLong());
+            Action action = bot.chooseAction(obs, botView);
             List<CombatEvent> events = engine.step(action);
             stepIdx++;
 

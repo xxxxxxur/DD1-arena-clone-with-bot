@@ -4,7 +4,7 @@ import com.circus.bot.BotContext;
 import com.circus.championship.ChampionshipBotBase;
 
 /**
- * Championship Bot #5: B+ Tier (CircusSearchBot, 0.6s) + Counter-Synergy BP Strategy.
+ * Championship Bot #5: B+ Tier (CircusSearchBot, 0.25s) + Counter-Synergy BP Strategy.
  */
 public final class ChallengerCounterBot extends ChampionshipBotBase {
     public ChallengerCounterBot(BotContext ctx) {

@@ -4,7 +4,7 @@ import com.circus.bot.BotContext;
 import com.circus.championship.ChampionshipBotBase;
 
 /**
- * Championship Bot #4: A-Tier (DeepSetsBot, 0.6s) + Control & Denial BP Strategy.
+ * Championship Bot #4: A-Tier (DeepSetsBot, 0.25s) + Control & Denial BP Strategy.
  */
 public final class MasterDenialBot extends ChampionshipBotBase {
     public MasterDenialBot(BotContext ctx) {

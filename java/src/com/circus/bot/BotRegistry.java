@@ -24,6 +24,8 @@ public final class BotRegistry {
     private static final Map<String, BotFactory> RESOLVED_FACTORIES = new ConcurrentHashMap<>();
 
     static {
+        registerBuiltin("Astra_bot_next", AstraBotNext.class, AstraBotNext::new);
+        registerBuiltin("astra_bot_next", AstraBotNext.class, AstraBotNext::new);
         registerBuiltin("Astra_bot", AstraBot.class, AstraBot::new);
         registerBuiltin("adaptive_stochastic", AdaptiveStochasticBot.class, AdaptiveStochasticBot::new);
         registerBuiltin("neural_rich", NeuralRichBot.class, NeuralRichBot::new);
@@ -73,6 +75,9 @@ public final class BotRegistry {
         addBotOption(out, seenClasses, "adaptive_stochastic",
                 "[S 顶级] AdaptiveStochasticBot · 3层全覆盖+17层长程随机博弈",
                 AdaptiveStochasticBot.class.getName(), "随机博弈搜索", "S");
+
+        addBotOption(out, seenClasses, "Astra_bot_next", "[S+ 顶级] Astra_bot_next · Best-First 极小极大搜索 (GPT 6.2A)",
+                AstraBotNext.class.getName(), "Best-First 搜索", "S+");
 
         addBotOption(out, seenClasses, "Astra_bot", "[S 顶级] Astra_bot · 同场景采样与多回合推演",
                 AstraBot.class.getName(), "随机博弈搜索", "S");

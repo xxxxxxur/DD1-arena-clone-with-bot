@@ -69,7 +69,7 @@ public final class Main {
                         if (!raw.isBlank()) cBots.add(raw.trim());
                     }
                 }
-                System.out.println("=== Butcher's Circus BO3 Championship Tournament (0.6s Timeout) ===");
+                System.out.println("=== Butcher's Circus BO3 Championship Tournament (0.25s Timeout) ===");
                 Simulator.TournamentReport report = ChampionshipSimulator.runChampionshipTournament(
                         cBots, matches, workers, seed, maxRounds, replays, Config.REPLAY_DIR, Config.TOURNAMENT_DIR,
                         (done, tot, el) -> System.out.printf("\rProgress: %d / %d (%.1fs)", done, tot, el)

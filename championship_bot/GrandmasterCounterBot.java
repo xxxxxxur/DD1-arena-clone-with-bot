@@ -4,7 +4,7 @@ import com.circus.bot.BotContext;
 import com.circus.championship.ChampionshipBotBase;
 
 /**
- * Championship Bot #1: S-Tier (AdaptiveStochasticBot, 0.6s) + Counter-Synergy BP Strategy.
+ * Championship Bot #1: S-Tier (AdaptiveStochasticBot, 0.25s) + Counter-Synergy BP Strategy.
  */
 public final class GrandmasterCounterBot extends ChampionshipBotBase {
     public GrandmasterCounterBot(BotContext ctx) {

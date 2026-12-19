@@ -280,8 +280,8 @@ public final class ArenaServer {
                     Json.str(body, "mode", "vs_bot"),
                     championship,
                     Json.str(body, "arena_tier", "darkest"),
-                    Json.str(body, "bot0_type", championship ? "champ_s_counter" : "tactical"),
-                    Json.str(body, "bot1_type", championship ? "champ_s_denial" : "tactical"),
+                    Json.str(body, "bot0_type", championship ? "gpt_6_3_astra" : "tactical"),
+                    Json.str(body, "bot1_type", championship ? "gpt_6_2_astra" : "tactical"),
                     emptyToNull(Json.str(body, "bot0_preset", null)),
                     emptyToNull(Json.str(body, "bot1_preset", null)),
                     emptyToNull(Json.str(body, "bot0_class", Json.str(body, "bot0_bot", null))),
@@ -631,7 +631,7 @@ public final class ArenaServer {
         List<Object> rawBots = Json.listVal(body, "bots");
         if (rawBots.isEmpty()) {
             rawBots = championship
-                    ? List.of("champ_s_counter", "champ_s_denial", "champ_a_counter", "champ_a_denial", "champ_b_counter", "champ_b_denial")
+                    ? List.of("gpt_6_3_astra", "gpt_6_2_astra", "gemini_4_neon", "deepseek_1017", "gemini_4_hydrogen", "gemini_4_helium", "deepseek_1214", "gpt_6_luna")
                     : List.of("direct_kill", "stun_kill", "iron_wall", "iron_hound", "shuffle_kill");
         }
         int defaultWorkers = Math.max(1, Runtime.getRuntime().availableProcessors());

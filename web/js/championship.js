@@ -46,12 +46,14 @@ export function createChampionshipController(ctx) {
     const fromServer = appState.bootstrap?.championship_bots;
     if (Array.isArray(fromServer) && fromServer.length) return fromServer;
     return [
-      { id: "champ_s_counter", tier: "S", bp_strategy: "counter", label_zh: "[S · 体系反制] 宗师·反制裂阵", label_en: "[S · Counter] Grandmaster Counter", desc_zh: "顶级随机博弈 (0.6s) + 体系反制BP", desc_en: "S-tier Stochastic (0.6s) + Counter BP" },
-      { id: "champ_s_denial", tier: "S", bp_strategy: "denial", label_zh: "[S · 稳健封锁] 宗师·铁幕封锁", label_en: "[S · Denial] Grandmaster Denial", desc_zh: "顶级随机博弈 (0.6s) + 稳健封锁BP", desc_en: "S-tier Stochastic (0.6s) + Denial BP" },
-      { id: "champ_a_counter", tier: "A", bp_strategy: "counter", label_zh: "[A · 体系反制] 大师·神经裂阵", label_en: "[A · Counter] Master Counter", desc_zh: "强力DeepSets神经 (0.6s) + 体系反制BP", desc_en: "A-tier DeepSets (0.6s) + Counter BP" },
-      { id: "champ_a_denial", tier: "A", bp_strategy: "denial", label_zh: "[A · 稳健封锁] 大师·神经铁幕", label_en: "[A · Denial] Master Denial", desc_zh: "强力DeepSets神经 (0.6s) + 稳健封锁BP", desc_en: "A-tier DeepSets (0.6s) + Denial BP" },
-      { id: "champ_b_counter", tier: "B+", bp_strategy: "counter", label_zh: "[B+ · 体系反制] 挑战者·锐锋", label_en: "[B+ · Counter] Challenger Counter", desc_zh: "经典树搜索 (0.6s) + 体系反制BP", desc_en: "B+ Classic Search (0.6s) + Counter BP" },
-      { id: "champ_b_denial", tier: "B+", bp_strategy: "denial", label_zh: "[B+ · 稳健封锁] 挑战者·壁垒", label_en: "[B+ · Denial] Challenger Denial", desc_zh: "经典树搜索 (0.6s) + 稳健封锁BP", desc_en: "B+ Classic Search (0.6s) + Denial BP" },
+      { id: "gpt_6_3_astra", tier: "T0+", bp_strategy: "execution", label_zh: "[T0+ · 冠军] GPT 6.3 Astra (31点分层采样 · 极速处决)", label_en: "[T0+ · Champion] GPT 6.3 Astra (31-pt Stratified · Execution)", desc_zh: "真随机锦标赛56-0全胜冠军：31样本3通道重归一化期望搜索 + 十字军/赏金P3复用极速斩杀", desc_en: "True-RNG 56-0 Champion: 31-sample 3-lane renormalized ChanceOracle + Crusader/BH P3 execution" },
+      { id: "gpt_6_2_astra", tier: "T0", bp_strategy: "counterpoint", label_zh: "[T0 · 亚军] GPT 6.2 Astra (P3永动修女 · 针对换装)", label_en: "[T0 · Runner-Up] GPT 6.2 Astra (P3 Vestal · Counter-Equip)", desc_zh: "真随机47-9独一档亚军：位掩码无畏机会成本BP、P3永动修女与反拉人换装 + 多样本搜索", desc_en: "True-RNG 47-9 Runner-Up: Bitmask reserve-cost BP, P3 Vestal core, anti-pull counter-loadouts" },
+      { id: "gemini_4_neon", tier: "T1", bp_strategy: "expectimax", label_zh: "[T1 · 季军] Gemini 4 Neon (16样本Expectimax · 正交拉丁方)", label_en: "[T1 · 3rd] Gemini 4 Neon (16-Sample Expectimax · Latin-Square)", desc_zh: "非GPT_6阵营最强者：16样本去重根层期望 + 4世界正交拉丁方Alpha-Beta + 均衡三局体系", desc_en: "Top challenger: 16-sample deduped root Expectimax + 4-world orthogonal Latin-Square Alpha-Beta" },
+      { id: "deepseek_1017", tier: "T2", bp_strategy: "package", label_zh: "[T2] DeepSeek 1017 (训犬神秘P3复用 · 稳健搜索)", label_en: "[T2] DeepSeek 1017 (HM+Occ P3 Core · Beam Alpha-Beta)", desc_zh: "稳健实用派：固定训犬师+神秘学者P3三局复用搭配三套前排轮换 + Beam/Alpha-Beta搜索", desc_en: "Solid pragmatic style: shared Houndmaster+Occultist P3 backline with 3 frontlines + Beam/Alpha-Beta" },
+      { id: "gemini_4_hydrogen", tier: "T2", bp_strategy: "blueprint", label_zh: "[T2 · 黑马] Gemini 4 Hydrogen (闪避恐怖 · G3华丽舞队)", label_en: "[T2 · Dark Horse] Gemini 4 Hydrogen (Dodge Horror · Dance G3)", desc_zh: "单败淘汰赛黑马亚军：2088行巨型蓝图库，擅长高闪避心脏病折磨流与G3高机动舞队绝杀", desc_en: "Single-elim runner-up: 2088-line blueprint library featuring Dodge Horror stress & G3 Dance Finisher" },
+      { id: "gemini_4_helium", tier: "T2", bp_strategy: "antithetic", label_zh: "[T2 · 黑马] Gemini 4 Helium (对偶CRN · 零冲突三局)", label_en: "[T2 · Dark Horse] Gemini 4 Helium (Antithetic CRN · 3-Game Plan)", desc_zh: "单败淘汰赛四强黑马：对偶方差缩减CRN搜索 + 压力链/标记爆发/苦修三局零冲突体系", desc_en: "Single-elim semifinalist: Antithetic CRN rollout search + zero-conflict 3-game BO3 plans" },
+      { id: "deepseek_1214", tier: "T3", bp_strategy: "planned", label_zh: "[T3] DeepSeek 1214 (DeepSeek Next · P3留强避锁)", label_en: "[T3] DeepSeek 1214 (DeepSeek Next · Planned P3 Draft)", desc_zh: "DeepSeek迭代版：将最强双核留至P3躲避无畏自锁 + 确定性期望Oracle与回合威胁补偿", desc_en: "DeepSeek Next iteration: saves top duo for P3 double-pick + deterministic expected-value Oracle" },
+      { id: "gpt_6_luna", tier: "T3", bp_strategy: "heuristic", label_zh: "[T3] GPT 6 Luna (启发式直觉 · 浅层前瞻)", label_en: "[T3] GPT 6 Luna (Heuristic Model · Shallow Lookahead)", desc_zh: "启发式打分派：灵活角色池BP + 70%静态技能目标估值模型与3宽度浅层前瞻", desc_en: "Heuristic specialist: flexible role draft + 70% static skill/target heuristic with 3-wide lookahead" },
     ];
   }
 
@@ -108,7 +110,7 @@ export function createChampionshipController(ctx) {
     $("btn-start-champ-vsbot")?.addEventListener("click", async () => {
       appState.audio.playLockIn();
       closeAllBuildingModals();
-      const botId = $("champ-vsbot-bot")?.value || "champ_s_counter";
+      const botId = $("champ-vsbot-bot")?.value || "gpt_6_3_astra";
       const res = await fetch("/api/rooms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -162,8 +164,8 @@ export function createChampionshipController(ctx) {
     $("btn-start-champ-bvb")?.addEventListener("click", async () => {
       appState.audio.playLockIn();
       closeAllBuildingModals();
-      const b0 = $("champ-bvb-bot0")?.value || "champ_s_counter";
-      const b1 = $("champ-bvb-bot1")?.value || "champ_s_denial";
+      const b0 = $("champ-bvb-bot0")?.value || "gpt_6_3_astra";
+      const b1 = $("champ-bvb-bot1")?.value || "gpt_6_2_astra";
       const res = await fetch("/api/rooms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -708,7 +710,7 @@ export function createChampionshipController(ctx) {
       <span class="csb-team p1">${room.p1_name || "P2"}</span>
       <span class="csb-game">第 ${d.series_game} 局</span>
       ${bansHtml ? `<span class="csb-bans">${bansHtml}</span>` : ""}
-      <span class="csb-budget">Bot 0.6s</span>
+      <span class="csb-budget">Bot 0.25s</span>
     `;
     bar.classList.remove("hidden");
   }

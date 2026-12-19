@@ -27,7 +27,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Multiplayer Room Manager: Local 2-Player PvP, Human vs Bot, Bot vs Bot Spectate,
- * and Best-of-3 (BO3) Championship Mode with Simultaneous Ban/Pick & 0.6s Bot Timeout.
+ * and Best-of-3 (BO3) Championship Mode with Simultaneous Ban/Pick & 0.25s Bot Timeout.
  */
 public final class RoomManager {
     public static final RoomManager INSTANCE = new RoomManager();
@@ -420,7 +420,7 @@ public final class RoomManager {
                         double elapsedMs = 0.0;
 
                         if (championship) {
-                            // Championship mode: strict 0.6s wall-clock timeout -> random hero PASS
+                            // Championship mode: strict 0.25s wall-clock timeout -> random hero PASS
                             ChampionshipTimeoutExecutor.TimedActionResult res =
                                     ChampionshipTimeoutExecutor.chooseActionWithTimeout(
                                             bot, obs, this.engine, ChampionshipBot.CHAMPIONSHIP_TIMEOUT_MS, timeoutRng);
@@ -429,7 +429,9 @@ public final class RoomManager {
                             timeoutNote = res.timeoutNote();
                             elapsedMs = res.elapsedMs();
                         } else {
-                            action = bot.chooseAction(obs, this.engine);
+                            ArenaEngine botView = this.engine.cloneEngine();
+                            botView.rng.reseed(ThreadLocalRandom.current().nextLong());
+                            action = bot.chooseAction(obs, botView);
                         }
 
                         Map<String, Object> stats = bot.getLastSearchStats();

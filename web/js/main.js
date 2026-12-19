@@ -2450,7 +2450,7 @@ function appendEventsToLog(events, obs) {
       line = `HEART ATTACK: ${unitLabel(d.unit_uid, obs)}!`;
     } else if (ev.type === "BOT_TIMEOUT") {
       cls += " log-death";
-      line = `BOT 超时 (0.6s)：${d.note || "随机角色跳过回合"}`;
+      line = `BOT 超时 (0.25s)：${d.note || "随机角色跳过回合"}`;
     } else if (ev.type === "DEATHBLOW") {
       cls += " log-death";
       line = `DEATHBLOW! ${unitLabel(d.unit_uid, obs)} (${d.cause})`;

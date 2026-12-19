@@ -1,6 +1,6 @@
 # 自建阵容目录 (`team/`)
 
-本选手包**不提供任何预设阵容**。如果你希望绕过 BP 阶段、直接用两套固定 4 人阵容测试战斗 AI（`duel` 模式），可以在本目录下自行编写两个 `.json` 文件（例如 `team_a.json` 和 `team_b.json`），然后运行：
+本选手包**不提供任何预设阵容**。如果你希望绕过 BP 阶段、直接用固定 4 人阵容测试战斗 AI 或探索不同流派强度（`duel` 模式），可以在本目录下自行编写多个 `.json` 文件（例如 `team_a.json`、`team_b.json` 等），然后运行：
 
 ```powershell
 .\match.bat duel team_a team_b --matches 20 --workers 4
@@ -16,7 +16,7 @@
   "id": "team_a",
   "name": "我的阵容 A",
   "bot_class": "MyChampionshipBot",
-  "bot_options": { "time_budget": 0.6 },
+  "bot_options": { "time_budget": 0.25 },
   "team": {
     "name": "Team A",
     "heroes": [

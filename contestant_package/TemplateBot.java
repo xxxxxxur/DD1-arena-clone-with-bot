@@ -13,11 +13,11 @@ import java.util.*;
  * 冠军赛 Bot 模板（TemplateBot）。
  *
  * 参赛选手请复制或编辑 MyChampionshipBot.java 作为交卷文件。
- * 比赛硬超时：每步决策（BP 阶段 chooseDraftAction 与战斗阶段 chooseAction）限时 0.6 秒（600ms）。
- * 建议在搜索循环中保留约 60ms 余量（例如在 540ms 时提前收手返回当前最优解）。
+ * 比赛硬超时：每步决策（BP 阶段 chooseDraftAction 与战斗阶段 chooseAction）限时 0.25 秒（250ms）。
+ * 建议在搜索循环中保留约 40ms 余量（例如在 210ms 时提前收手返回当前最优解）。
  */
 public class TemplateBot extends AbstractBot implements ChampionshipBot {
-    private static final long SAFE_BUDGET_NANOS = 540_000_000L; // 540ms，留 60ms 安全余量
+    private static final long SAFE_BUDGET_NANOS = 210_000_000L; // 210ms，留 40ms 安全余量
 
     public TemplateBot(BotContext ctx) {
         super(ctx);
@@ -52,12 +52,6 @@ public class TemplateBot extends AbstractBot implements ChampionshipBot {
         return getName();
     }
 
-    /**
-     * BO3 同时选禁（BP）决策：
-     * - P1 / B1 / P2 需返回 1 个英雄 ID
-     * - P3 需返回 2 个不重复英雄 ID
-     * 必须全部来自 snapshot.legalHeroes()。
-     */
     @Override
     public List<String> chooseDraftAction(DraftSnapshot snapshot, int seat, long seed) {
         int need = snapshot.step().requiredCount;
@@ -70,10 +64,6 @@ public class TemplateBot extends AbstractBot implements ChampionshipBot {
         return chosen;
     }
 
-    /**
-     * 将 BP 选出的 4 名英雄排定 1~4 号位（list[0]=1号位前排，list[3]=4号位后排），
-     * 并配置合法技能（普通英雄 4 技能，咒缚者全 7 技能）与饰品（最多 2 件，不可重复）。
-     */
     @Override
     public TeamConfig buildLoadout(List<String> pickedHeroes, DraftSnapshot snapshot, int seat, long seed) {
         GameData gd = GameData.get();
@@ -113,10 +103,6 @@ public class TemplateBot extends AbstractBot implements ChampionshipBot {
         return cfg;
     }
 
-    /**
-     * 战斗回合决策（硬超时 600ms）：
-     * 注意：绝不能直接修改传入的 engine！如需前瞻推演，请先调用 engine.cloneForSearch()。
-     */
     @Override
     public Action chooseAction(Observation obs, ArenaEngine engine) {
         long deadline = System.nanoTime() + SAFE_BUDGET_NANOS;
@@ -133,7 +119,6 @@ public class TemplateBot extends AbstractBot implements ChampionshipBot {
             }
         }
 
-        // 否则选择第一个非投降合法技能
         for (Action act : obs.legalActions) {
             if ("SKILL".equals(act.kind)) return act;
         }

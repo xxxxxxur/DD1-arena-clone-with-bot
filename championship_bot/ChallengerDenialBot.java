@@ -4,7 +4,7 @@ import com.circus.bot.BotContext;
 import com.circus.championship.ChampionshipBotBase;
 
 /**
- * Championship Bot #6: B+ Tier (CircusSearchBot, 0.6s) + Control & Denial BP Strategy.
+ * Championship Bot #6: B+ Tier (CircusSearchBot, 0.25s) + Control & Denial BP Strategy.
  */
 public final class ChallengerDenialBot extends ChampionshipBotBase {
     public ChallengerDenialBot(BotContext ctx) {

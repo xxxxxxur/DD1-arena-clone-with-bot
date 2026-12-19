@@ -12,11 +12,11 @@ import java.util.*;
 /**
  * 参赛选手交卷 Bot（MyChampionshipBot）。
  *
- * 请在此文件中实现你的 BO3 BP 策略、配装逻辑（buildLoadout）与 0.6s 战斗搜索算法（chooseAction）。
- * 比赛硬超时：0.6 秒（600ms）。建议在 540ms 时主动收手返回当前最优动作。
+ * 请在此文件中实现你的 BO3 BP 策略、配装逻辑（buildLoadout）与 0.25s 战斗搜索算法（chooseAction）。
+ * 比赛硬超时：0.25 秒（250ms）。建议在 210ms 时主动收手返回当前最优动作。
  */
 public class MyChampionshipBot extends AbstractBot implements ChampionshipBot {
-    private static final long SAFE_BUDGET_NANOS = 540_000_000L; // 540ms，留 60ms 安全余量
+    private static final long SAFE_BUDGET_NANOS = 210_000_000L; // 210ms，留 40ms 安全余量
 
     public MyChampionshipBot(BotContext ctx) {
         super(ctx);
@@ -106,7 +106,6 @@ public class MyChampionshipBot extends AbstractBot implements ChampionshipBot {
     public Action chooseAction(Observation obs, ArenaEngine engine) {
         long deadline = System.nanoTime() + SAFE_BUDGET_NANOS;
 
-        // 示例：优先终结处于死门（at_deaths_door）的敌方英雄
         for (Action act : obs.legalActions) {
             if (System.nanoTime() >= deadline) break;
             if (!"SKILL".equals(act.kind)) continue;

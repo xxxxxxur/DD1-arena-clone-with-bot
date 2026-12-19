@@ -28,17 +28,32 @@ public final class FastPolicyCollector {
             case "astra" -> "Astra_bot";
             case "adaptive" -> "adaptive_stochastic";
             case "mixed_s" -> ((gameId + side) % 2 == 0) ? "Astra_bot" : "adaptive_stochastic";
+            case "neural_vs_astra" -> ((gameId + side) % 2 == 0) ? "neural_rich" : "Astra_bot";
+            case "selfplay_vs_astra" -> {
+                int bucket = gameId % 10;
+                if (bucket < 5) yield ((gameId + side) % 2 == 0) ? "neural_rich" : "Astra_bot";
+                if (bucket < 8) yield "neural_rich";
+                yield ((gameId + side) % 2 == 0) ? "Astra_bot" : "adaptive_stochastic";
+            }
             default -> throw new IllegalArgumentException("Unknown teacher: " + teacher);
         };
     }
 
-    private static Bot makeTeacher(Random rng, TeamConfigStore.TeamEntry entry, TeamConfig team, boolean randomTeam, String botType, int stepBudget) {
+    private static Bot makeTeacher(
+            Random rng, TeamConfigStore.TeamEntry entry, TeamConfig team, boolean randomTeam,
+            String botType, int stepBudget, String modelPath, String fastPolicyPath
+    ) {
         Map<String, Object> opts = new LinkedHashMap<>(entry.botOptions());
         if (randomTeam) {
             opts.clear();
             opts.put("profile", PROFILES.get(rng.nextInt(PROFILES.size())));
         }
         opts.put("step_budget", stepBudget);
+        if ("neural_rich".equals(botType)) {
+            if (modelPath != null && !modelPath.isBlank()) opts.put("model_path", modelPath);
+            if (fastPolicyPath != null && !fastPolicyPath.isBlank()) opts.put("fast_policy_path", fastPolicyPath);
+            opts.put("policy_path", "none");
+        }
         BotContext ctx = new BotContext(entry.id(), botType + ":" + entry.id(), null, team, opts, rng.nextLong(), 0.15);
         Bot b = BotRegistry.instantiateBotClass(botType, ctx);
         b.setStepBudget(stepBudget);
@@ -56,7 +71,8 @@ public final class FastPolicyCollector {
 
     private static int[] playGame(
             Path fdatFile, Path rdatFile, int gameId, long seed,
-            String teacher, boolean validation, int stepBudget, int policyStride, int valueStride
+            String teacher, boolean validation, int stepBudget, int policyStride, int valueStride,
+            String modelPath, String fastPolicyPath
     ) throws IOException {
         Random rng = new Random(seed);
         boolean randomTeam = !validation && (gameId % 10 >= 7);
@@ -70,8 +86,8 @@ public final class FastPolicyCollector {
         TeamConfig t1 = randomTeam ? NeuralDataCollector.randomLineup(rng) : (mirror ? t0.copy() : e1.team().copy());
 
         Bot[] bots = {
-                makeTeacher(rng, e0, t0, randomTeam, pickBotType(teacher, 0, gameId), stepBudget),
-                makeTeacher(rng, e1, t1, randomTeam, pickBotType(teacher, 1, gameId), stepBudget)
+                makeTeacher(rng, e0, t0, randomTeam, pickBotType(teacher, 0, gameId), stepBudget, modelPath, fastPolicyPath),
+                makeTeacher(rng, e1, t1, randomTeam, pickBotType(teacher, 1, gameId), stepBudget, modelPath, fastPolicyPath)
         };
 
         ArenaEngine engine = new ArenaEngine(t0, t1, seed).cloneForSearch();
@@ -176,7 +192,7 @@ public final class FastPolicyCollector {
     }
 
     private static float extractProbTeam0(Bot bot, int side) {
-        if (bot instanceof AstraBot) {
+        if (bot instanceof AstraBot || bot instanceof NeuralRichBot) {
             Map<String, Object> st = bot.getLastSearchStats();
             if (st != null && st.get("best_score") instanceof Number num) {
                 double s = num.doubleValue();
@@ -196,6 +212,7 @@ public final class FastPolicyCollector {
     public static void main(String[] args) throws Exception {
         Path fOut = null, rOut = null;
         String teacher = "mixed_s";
+        String modelPath = "", fastPolicyPath = "";
         int games = 600, workers = 24, steps = 2000, pStride = 1, vStride = 2;
         boolean validation = false;
         long seed = 902100L;
@@ -205,6 +222,8 @@ public final class FastPolicyCollector {
                 case "--policy-out" -> fOut = Path.of(args[++i]);
                 case "--val-out" -> rOut = Path.of(args[++i]);
                 case "--teacher" -> teacher = args[++i];
+                case "--model" -> modelPath = args[++i];
+                case "--fast-policy" -> fastPolicyPath = args[++i];
                 case "--games" -> games = Integer.parseInt(args[++i]);
                 case "--workers" -> workers = Integer.parseInt(args[++i]);
                 case "--steps" -> steps = Integer.parseInt(args[++i]);
@@ -219,7 +238,7 @@ public final class FastPolicyCollector {
         if (rOut != null) Files.createDirectories(rOut);
 
         final Path ff = fOut, rr = rOut;
-        final String ft = teacher;
+        final String ft = teacher, fm = modelPath, ffp = fastPolicyPath;
         final boolean fv = validation;
         final int fs = steps, fps = pStride, fvs = vStride;
 
@@ -244,7 +263,7 @@ public final class FastPolicyCollector {
                     boolean pOk = (pf == null) || (Files.exists(pf) && Files.size(pf) >= 8);
                     boolean rOk = (rf == null) || (Files.exists(rf) && Files.size(rf) > 0 && Files.size(rf) % NeuralDataCollector.RECORD_BYTES == 0);
                     if (pOk && rOk) return new int[]{0, 0};
-                    return playGame(pf, rf, id, gs, ft, fv, fs, fps, fvs);
+                    return playGame(pf, rf, id, gs, ft, fv, fs, fps, fvs, fm, ffp);
                 });
             }
             for (int done = 1; done <= games; done++) {

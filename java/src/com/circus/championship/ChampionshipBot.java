@@ -8,12 +8,12 @@ import java.util.List;
 
 /**
  * Championship Bot interface: combines BO3 Ban/Pick drafting, optimal 4-hero loadout
- * construction, and 0.6s-budgeted combat AI.
+ * construction, and 0.25s-budgeted combat AI.
  */
 public interface ChampionshipBot extends Bot {
-    /** Unified Championship time budget in seconds (0.6s). */
-    double CHAMPIONSHIP_BUDGET_SEC = 0.6;
-    long CHAMPIONSHIP_TIMEOUT_MS = 600L;
+    /** Unified Championship time budget in seconds (0.25s). */
+    double CHAMPIONSHIP_BUDGET_SEC = 0.25;
+    long CHAMPIONSHIP_TIMEOUT_MS = 250L;
 
     /** Short unique registry ID (e.g. "champ_s_counter"). */
     String getChampionshipId();
