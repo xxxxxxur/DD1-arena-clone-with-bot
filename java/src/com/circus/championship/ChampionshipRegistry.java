@@ -68,44 +68,44 @@ public final class ChampionshipRegistry {
                     "Top challenger: 16-sample deduped root Expectimax + 4-world orthogonal Latin-Square Alpha-Beta"
             ),
             new Entry(
-                    "deepseek_1017",
-                    "championship_bot.DeepSeek",
-                    "T2",
-                    "package",
-                    "[T2] DeepSeek 1017 (训犬神秘P3复用 · 稳健搜索)",
-                    "[T2] DeepSeek 1017 (HM+Occ P3 Core · Beam Alpha-Beta)",
-                    "稳健实用派：固定训犬师+神秘学者P3三局复用搭配三套前排轮换 + Beam/Alpha-Beta搜索",
-                    "Solid pragmatic style: shared Houndmaster+Occultist P3 backline with 3 frontlines + Beam/Alpha-Beta"
-            ),
-            new Entry(
                     "gemini_4_hydrogen",
                     "championship_bot.Gemini_4H",
-                    "T2",
+                    "T1",
                     "blueprint",
-                    "[T2 · 黑马] Gemini 4 Hydrogen (闪避恐怖 · G3华丽舞队)",
-                    "[T2 · Dark Horse] Gemini 4 Hydrogen (Dodge Horror · Dance G3)",
-                    "单败淘汰赛黑马亚军：2088行巨型蓝图库，擅长高闪避心脏病折磨流与G3高机动舞队绝杀",
-                    "Single-elim runner-up: 2088-line blueprint library featuring Dodge Horror stress & G3 Dance Finisher"
+                    "[T1 · 黑马] Gemini 4 Hydrogen (闪避恐怖 · G3华丽舞队)",
+                    "[T1 · Dark Horse] Gemini 4 Hydrogen (Dodge Horror · Dance G3)",
+                    "真随机59.4% & 单败淘汰亚军：2088行巨型蓝图库，高闪避心脏病折磨流与G3舞队绝杀",
+                    "True-RNG 59.4% & Single-elim runner-up: 2088-line blueprint library, Dodge Horror & G3 Dance"
+            ),
+            new Entry(
+                    "gpt_6_3_luna",
+                    "championship_bot.GPT_luna_next",
+                    "T1",
+                    "crn_3stage",
+                    "[T1 · 灰度测试] GPT 6.3 Luna (3060全阵 · 3阶段CRN)",
+                    "[T1 · Gray Test] GPT 6.3 Luna (3060 Lineups · 3-Stage CRN)",
+                    "真随机56.2% (ELO 1613)：枚举全3060种阵容+苦修/咒缚核心，3阶段CRN多采样前瞻",
+                    "True-RNG 56.2% (ELO 1613): full 3,060-lineup eval + 3-stage CRN multi-sample rollout"
             ),
             new Entry(
                     "gemini_4_helium",
                     "championship_bot.Gemini_4HL",
-                    "T2",
+                    "T2 · 黑马",
                     "antithetic",
                     "[T2 · 黑马] Gemini 4 Helium (对偶CRN · 零冲突三局)",
                     "[T2 · Dark Horse] Gemini 4 Helium (Antithetic CRN · 3-Game Plan)",
-                    "单败淘汰赛四强黑马：对偶方差缩减CRN搜索 + 压力链/标记爆发/苦修三局零冲突体系",
-                    "Single-elim semifinalist: Antithetic CRN rollout search + zero-conflict 3-game BO3 plans"
+                    "真随机48.4% & 单败四强：对偶方差缩减CRN搜索 + 压力链/标记爆发/苦修三局零冲突体系",
+                    "True-RNG 48.4% & Semifinalist: Antithetic CRN rollout search + zero-conflict 3-game BO3 plans"
             ),
             new Entry(
                     "deepseek_1214",
                     "championship_bot.DeepSeek_Next",
                     "T3",
                     "planned",
-                    "[T3] DeepSeek 1214 (DeepSeek Next · P3留强避锁)",
-                    "[T3] DeepSeek 1214 (DeepSeek Next · Planned P3 Draft)",
-                    "DeepSeek迭代版：将最强双核留至P3躲避无畏自锁 + 确定性期望Oracle与回合威胁补偿",
-                    "DeepSeek Next iteration: saves top duo for P3 double-pick + deterministic expected-value Oracle"
+                    "[T3] DeepSeek V4.1F 1214 (DeepSeek Next · P3留强避锁)",
+                    "[T3] DeepSeek V4.1F 1214 (DeepSeek Next · Planned P3 Draft)",
+                    "真随机25.0%：将最强双核留至P3躲避无畏自锁 + 确定性期望Oracle与回合威胁补偿",
+                    "True-RNG 25.0%: saves top duo for P3 double-pick + deterministic expected-value Oracle"
             ),
             new Entry(
                     "gpt_6_luna",
@@ -114,8 +114,18 @@ public final class ChampionshipRegistry {
                     "heuristic",
                     "[T3] GPT 6 Luna (启发式直觉 · 浅层前瞻)",
                     "[T3] GPT 6 Luna (Heuristic Model · Shallow Lookahead)",
-                    "启发式打分派：灵活角色池BP + 70%静态技能目标估值模型与3宽度浅层前瞻",
-                    "Heuristic specialist: flexible role draft + 70% static skill/target heuristic with 3-wide lookahead"
+                    "真随机10.9%：灵活角色池BP + 70%静态技能目标估值模型与3宽度浅层前瞻",
+                    "True-RNG 10.9%: flexible role draft + 70% static skill/target heuristic with 3-wide lookahead"
+            ),
+            new Entry(
+                    "deepseek_1017",
+                    "championship_bot.DeepSeek",
+                    "T3",
+                    "package",
+                    "[T3] DeepSeek V4.1F 1017 (训犬神秘P3复用 · 稳健搜索)",
+                    "[T3] DeepSeek V4.1F 1017 (HM+Occ P3 Core · Beam Alpha-Beta)",
+                    "第一季53.6% / 真随机4.7%：固定训犬师+神秘学者P3三局复用 + Beam/Alpha-Beta搜索",
+                    "S1 53.6% / True-RNG 4.7%: shared Houndmaster+Occultist P3 backline + Beam/Alpha-Beta"
             )
     );
 

@@ -631,7 +631,7 @@ public final class ArenaServer {
         List<Object> rawBots = Json.listVal(body, "bots");
         if (rawBots.isEmpty()) {
             rawBots = championship
-                    ? List.of("gpt_6_3_astra", "gpt_6_2_astra", "gemini_4_neon", "deepseek_1017", "gemini_4_hydrogen", "gemini_4_helium", "deepseek_1214", "gpt_6_luna")
+                    ? List.of("gpt_6_3_astra", "gpt_6_2_astra", "gemini_4_neon", "gemini_4_hydrogen", "gpt_6_3_luna", "gemini_4_helium", "deepseek_1214", "gpt_6_luna", "deepseek_1017")
                     : List.of("direct_kill", "stun_kill", "iron_wall", "iron_hound", "shuffle_kill");
         }
         int defaultWorkers = Math.max(1, Runtime.getRuntime().availableProcessors());
